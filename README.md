@@ -1,7 +1,7 @@
 # PokeDuels
 
-Duelos Pokémon en tiempo real, **1v1 y torneo de 4 jugadores**. Elegí un inicial exclusivo
-más un plantel de 5 Pokémon, combatí turno a turno usando ventajas de tipo y noqueá a las
+Duelos Pokémon en tiempo real, **1v1 y torneo de 4 jugadores**. Elegí un pokemon inicial exclusivo
+más un equipo de 5 Pokémon, combatí turno a turno usando ventajas de tipo y noqueá a las
 seis unidades del rival para ganar. Sin niveles, sin objetos — pura estrategia de tipos. Las
 identidades son efímeras (solo un apodo, sin cuentas).
 
@@ -14,7 +14,7 @@ diagnóstico están mergeadas a `master` — ver [`BACKLOG.md`](BACKLOG.md) para
 
 ---
 
-## Arquitectura de un vistazo
+## Arquitectura
 
 Monorepo con **dos paquetes npm independientes** y sin `package.json` en la raíz.
 
