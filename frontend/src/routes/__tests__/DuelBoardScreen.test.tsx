@@ -244,10 +244,10 @@ describe('DuelBoardScreen — HUD', () => {
 describe('DuelBoardScreen — move grid', () => {
   it('exposes all four moves with their damage labels', () => {
     renderBoardFromState(buildLiveState())
-    expect(screen.getByRole('button', { name: /25% dmg/i })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /20% dmg/i })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /15% dmg/i })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /10% dmg/i })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /25 de daño/i })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /20 de daño/i })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /15 de daño/i })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /10 de daño/i })).toBeInTheDocument()
   })
 })
 

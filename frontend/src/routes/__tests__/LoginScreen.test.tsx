@@ -66,10 +66,30 @@ describe('LoginScreen', () => {
     expect(mains[0]).toHaveAttribute('id', 'main-content')
   })
 
-  it('renders the arena background as a static image', () => {
+  it('stages two fighters and swaps the matchup on demand', async () => {
+    const user = userEvent.setup()
     renderLogin()
-    const img = screen.getByRole('img', { name: /fondo de la arena/i })
-    expect(img.getAttribute('src')).toContain('login-bg')
+    const names = () => screen.getAllByRole('button', { name: /^oír a/i }).map((b) => b.getAttribute('aria-label'))
+    const before = names()
+    expect(before).toHaveLength(2)
+
+    await user.click(screen.getByRole('button', { name: /cambiar de duelo/i }))
+    expect(names()).toHaveLength(2)
+    expect(names()).not.toEqual(before)
+  })
+
+  it('sends a single session request while one is in flight', async () => {
+    const user = userEvent.setup()
+    const fetchMock = vi.fn(() => new Promise<Response>(() => {}))
+    vi.stubGlobal('fetch', fetchMock)
+
+    renderLogin()
+    await user.type(screen.getByPlaceholderText(/apodo/i), 'Ash')
+    await user.click(screen.getByRole('button', { name: /entrar a jugar/i }))
+
+    expect(screen.getByRole('button', { name: /entrando/i })).toBeDisabled()
+    await user.type(screen.getByPlaceholderText(/apodo/i), '{Enter}')
+    expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
   it('creates a backend session, stores playerId/sessionToken and navigates to the lobby', async () => {

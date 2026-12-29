@@ -64,6 +64,14 @@ export function disconnectSocket(): void {
 }
 
 /**
+ * Retries the connection right away. Needed after a rejected handshake, which
+ * socket.io does not retry by itself.
+ */
+export function reconnectSocket(): void {
+  socket?.connect()
+}
+
+/**
  * Returns the live socket instance (null when not connected), so screens can
  * emit events without owning the connection.
  */

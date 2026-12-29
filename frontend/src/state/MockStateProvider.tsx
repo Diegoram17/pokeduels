@@ -1,4 +1,4 @@
-import { createContext, useEffect, useMemo, useReducer, useRef } from 'react'
+import { createContext, useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { loadMockState, reduceMockState } from './store'
 import type { MockState, RoomPlayer, RoomStatus, TeamSelectionState } from './schema'
@@ -58,6 +58,14 @@ export function MockStateProvider({ children }: { children: ReactNode }) {
     stateRef.current = state
   })
 
+  // Code of a room the player just left. The server broadcasts one last
+  // room:state before dropping the socket from the room; without this marker it
+  // would resurrect the room locally and rejoin it on the next reconnect.
+  const leftRoomRef = useRef<string | null>(null)
+  // Bumped by resetSession: the token does not change, so the socket effect
+  // needs its own signal to open a fresh connection.
+  const [socketEpoch, setSocketEpoch] = useState(0)
+
   // Persist on every change so the mock state survives reloads.
   useMockPersistence(state)
 
@@ -69,6 +77,8 @@ export function MockStateProvider({ children }: { children: ReactNode }) {
     dispatch,
     stateRef,
     pendingJoinRef,
+    leftRoomRef,
+    epoch: socketEpoch,
   })
 
   const actions = useMemo<MockStateActions>(() => {
@@ -100,6 +110,7 @@ export function MockStateProvider({ children }: { children: ReactNode }) {
           players: payload.players,
         }),
       joinRoomWs: (code) => {
+        leftRoomRef.current = null
         socketRef.current?.emit('room:join', { code })
       },
       setReady: (ready) => {
@@ -113,6 +124,8 @@ export function MockStateProvider({ children }: { children: ReactNode }) {
       },
       leaveRoomWs: () => {
         socketRef.current?.emit('room:leave')
+        leftRoomRef.current = stateRef.current.room?.code ?? null
+        dispatch({ type: 'roomLeft' })
       },
       updateTeamSelection: (selection) =>
         dispatch({ type: 'updateTeamSelection', selection }),
@@ -174,11 +187,13 @@ export function MockStateProvider({ children }: { children: ReactNode }) {
       },
       resetSession: () => {
         // "Play again" keeps the nickname/token but must drop the live WS
-        // connection (design: disconnect on resetSession).
+        // connection (design: disconnect on resetSession). The epoch bump then
+        // opens a new one so the next room can be joined without a reload.
         disconnectSocket()
         socketRef.current = null
         pendingJoinRef.current = null
         dispatch({ type: 'resetSession' })
+        setSocketEpoch((epoch) => epoch + 1)
       },
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps

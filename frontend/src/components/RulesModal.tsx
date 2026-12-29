@@ -17,18 +17,19 @@ export default function RulesModal({ onClose }: RulesModalProps) {
 
   return (
     <Modal ariaLabel="Reglas del juego" onClose={onClose} initialFocusRef={closeBtnRef} size="lg">
-      <h2 className="pd-title" style={{ marginBottom: 12 }}>
-        ⚡ DUELOS POKÉMON
+      <div className="pd-prose">
+      <h2 className="pd-title">
+        DUELOS POKÉMON
       </h2>
-      <p className="pd-body" style={{ marginBottom: 16 }}>
+      <p>
         Sin niveles, objetos ni golpes críticos. Gana quien mejor maneje la ventaja de tipos y
         anticipe al rival.
       </p>
 
-      <h3 className="pd-title" style={{ fontSize: 18, marginBottom: 8 }}>
+      <h3>
         Armá tu Escuadrón
       </h3>
-      <ul className="pd-body" style={{ marginBottom: 16, paddingLeft: 20 }}>
+      <ul>
         <li>
           <strong>Inicial único:</strong> Pikachu, Bulbasaur, Squirtle o Charmander (el primero que
           lo confirma en la sala se lo queda).
@@ -38,10 +39,10 @@ export default function RulesModal({ onClose }: RulesModalProps) {
         </li>
       </ul>
 
-      <h3 className="pd-title" style={{ fontSize: 18, marginBottom: 8 }}>
+      <h3>
         Reglas de Batalla
       </h3>
-      <ul className="pd-body" style={{ marginBottom: 16, paddingLeft: 20 }}>
+      <ul>
         <li>
           <strong>Salud:</strong> todos inician con 100 HP.
         </li>
@@ -70,10 +71,10 @@ export default function RulesModal({ onClose }: RulesModalProps) {
         </li>
       </ul>
 
-      <h3 className="pd-title" style={{ fontSize: 18, marginBottom: 8 }}>
+      <h3>
         Formato de Juego
       </h3>
-      <ul className="pd-body" style={{ marginBottom: 24, paddingLeft: 20 }}>
+      <ul>
         <li>
           <strong>Salas de 2:</strong> duelo directo. El ganador se corona Campeón.
         </li>
@@ -83,11 +84,12 @@ export default function RulesModal({ onClose }: RulesModalProps) {
         </li>
       </ul>
 
-      <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+      </div>
+      <div className="pd-modal__actions">
         <button
           type="button"
           ref={closeBtnRef}
-          className="pd-btn pd-btn--secondary"
+          className="pd-btn pd-btn--primary"
           onClick={onClose}
         >
           CERRAR

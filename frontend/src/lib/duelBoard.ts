@@ -63,7 +63,7 @@ export function moveNameForType(type: string | undefined, moveIndex: MoveIndex):
 }
 
 export function moveDamageLabel(moveIndex: MoveIndex): string {
-  return `${MOVE_SLOTS[moveIndex].damage}% DMG`
+  return `${MOVE_SLOTS[moveIndex].damage} de daño`
 }
 
 export function isBasicAttack(moveIndex: MoveIndex): boolean {

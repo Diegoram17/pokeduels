@@ -26,6 +26,10 @@ export interface UseDuelSocketParams {
   stateRef: MutableRefObject<MockState>
   /** duel:join queued by a screen that mounted before the socket connected. */
   pendingJoinRef: MutableRefObject<string | null>
+  /** Code of the room the player explicitly left; its late broadcasts are ignored. */
+  leftRoomRef?: MutableRefObject<string | null>
+  /** Changing it tears the connection down and opens a new one. */
+  epoch?: number
 }
 
 /**
@@ -42,6 +46,8 @@ export function useDuelSocket({
   dispatch,
   stateRef,
   pendingJoinRef,
+  leftRoomRef,
+  epoch = 0,
 }: UseDuelSocketParams): MutableRefObject<Socket | null> {
   const socketRef = useRef<Socket | null>(null)
 
@@ -93,6 +99,7 @@ export function useDuelSocket({
         maxPlayers: 2 | 4
         players: RoomPlayer[]
       }
+      if (leftRoomRef?.current === room.code) return
       dispatch({
         type: 'roomStateReceived',
         code: room.code,
@@ -242,7 +249,7 @@ export function useDuelSocket({
       pendingJoinRef.current = null
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sessionToken])
+  }, [sessionToken, epoch])
 
   return socketRef
 }

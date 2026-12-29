@@ -2,6 +2,14 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { RefObject } from 'react'
 import type { AttackEvent, DuelState } from '../schema'
 
+/** A strike being replayed, for damage pop-ups over the defender. */
+export interface Strike {
+  key: string
+  target: 'human' | 'rival'
+  damage: number
+  effectiveness: number
+}
+
 /**
  * Fase 7 (PR8): CSS-keyframe attack replay over the server-authoritative
  * `attackSequence` (forwarded from `duel:turn_resolved.turnEvents`).
@@ -28,8 +36,9 @@ export function useAttackReplay(
   playerId: string | null,
   humanSpriteRef: RefObject<HTMLImageElement | null>,
   rivalSpriteRef: RefObject<HTMLImageElement | null>,
-): { replaying: boolean } {
+): { replaying: boolean; strikes: Strike[] } {
   const [replaying, setReplaying] = useState(false)
+  const [strikes, setStrikes] = useState<Strike[]>([])
   const lastPlayedTurn = useRef(duel?.turnNumber ?? 0)
   const stepRef = useRef(0)
   const seqRef = useRef<AttackEvent[] | null>(null)
@@ -64,6 +73,16 @@ export function useAttackReplay(
       return
     }
     const event = sequence[stepRef.current]
+
+    if (event.type === 'resolved') {
+      const strike: Strike = {
+        key: `${lastPlayedTurn.current}-${stepRef.current}`,
+        target: event.playerId === humanIdRef.current ? 'rival' : 'human',
+        damage: Number(event.damage ?? 0),
+        effectiveness: Number(event.effectiveness ?? 1),
+      }
+      setStrikes((shown) => [...shown, strike])
+    }
 
     // Guard null refs: if a snapshot removed a fainted active mid-sequence,
     // consume the rest without animating and release the control lock.
@@ -105,8 +124,9 @@ export function useAttackReplay(
     humanIdRef.current = Number(playerId)
     stepRef.current = 0
     setReplaying(true)
+    setStrikes([])
     playStep()
   }, [duel, playerId, playStep])
 
-  return { replaying }
+  return { replaying, strikes }
 }

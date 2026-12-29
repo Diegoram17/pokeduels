@@ -1,65 +1,38 @@
 import type { DuelPokemonState } from '../state/schema'
 import { MAX_HP } from '../lib/duelBoard'
 import HpBar from './HpBar'
+import TypeBadge from './TypeBadge'
 
 export interface HudCardProps {
   pokemon: DuelPokemonState
   side: 'human' | 'rival'
+  /** Every Pokémon of that side; draws one ball per member, spent when K.O. */
+  team?: DuelPokemonState[]
 }
 
 /**
- * Shared duel HUD card (design A4): name / type / HP for the human or rival
- * side of the duel arena, emitting `data-testid="hud-{side}"` and a red right
- * border on the rival card via the `.hud-card--rival` class (ported from
- * Prototipos/5). Bench/catalog cards stay in their screens (different DOM +
- * testids).
+ * Duel status plate: name, type, HP and remaining team for one side of the
+ * arena, emitting `data-testid="hud-{side}"`. The sprite itself lives on the
+ * arena floor.
  */
-export function HudCard({ pokemon, side }: HudCardProps) {
-  const isRival = side === 'rival'
+export function HudCard({ pokemon, side, team = [] }: HudCardProps) {
+  const standing = team.filter((p) => !p.fainted).length
   return (
-    <div
-      className={`pd-card hud-card${isRival ? ' hud-card--rival' : ''}`}
-      data-testid={`hud-${side}`}
-    >
-      <div
-        style={{ display: 'flex', justifyContent: 'center', marginBottom: 6 }}
-      >
-        <img
-          src={isRival ? pokemon.spriteUrl : pokemon.backSpriteUrl}
-          alt={pokemon.name}
-          style={{
-            width: isRival ? 120 : 110,
-            height: isRival ? 120 : 110,
-            objectFit: 'contain',
-            imageRendering: 'pixelated',
-            filter: 'drop-shadow(0 10px 20px rgba(90,170,255,.35))',
-          }}
-        />
-      </div>
-      <div
-        style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 4 }}
-      >
-        <span
-          style={{ font: '800 18px/1.2 var(--pd-font-display)', color: '#fff', textTransform: 'uppercase' }}
-        >
-          {pokemon.name.toUpperCase()}
-        </span>
-        <span
-          style={{ font: '700 14px/1 var(--pd-font-mono)', color: isRival ? 'var(--pd-danger)' : 'var(--pd-yellow)' }}
-        >
-          Lv.50
-        </span>
-      </div>
-      <div
-        style={{ display: 'flex', gap: 4, marginBottom: 8, ...(isRival ? { justifyContent: 'flex-end' } : {}) }}
-      >
-        <span className={`pd-badge pd-badge--${pokemon.type}`}>{pokemon.type.toUpperCase()}</span>
+    <div className={`hud-card hud-card--${side}`} data-testid={`hud-${side}`}>
+      <div className="hud-top">
+        <span className="hud-name">{pokemon.name.toUpperCase()}</span>
+        <TypeBadge type={pokemon.type} />
       </div>
       <HpBar hp={pokemon.currentHp} />
-      <div
-        style={{ display: 'flex', justifyContent: isRival ? 'flex-start' : 'flex-end', marginTop: 4 }}
-      >
-        <span className="pd-stat" style={{ fontSize: 13 }}>
+      <div className="hud-foot">
+        {team.length > 1 && (
+          <span className="team-balls" role="img" aria-label={`Quedan ${standing} de ${team.length}`}>
+            {team.map((p) => (
+              <span key={p.pokemonId} className={`team-ball${p.fainted ? ' team-ball--out' : ''}`} />
+            ))}
+          </span>
+        )}
+        <span className="pd-stat">
           {pokemon.currentHp}/{MAX_HP}
         </span>
       </div>

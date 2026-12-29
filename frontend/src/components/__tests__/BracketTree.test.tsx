@@ -41,7 +41,7 @@ describe('BracketTree', () => {
     expect(screen.getByText('Gary')).toBeInTheDocument()
   })
 
-  it('renders TBD and dims an unfilled slot', () => {
+  it('renders Por definir and dims an unfilled slot', () => {
     const bracket: TournamentState['bracket'] = {
       semiA: { duelId: '42', playerA: '10', playerB: '11' },
       semiB: null,
@@ -52,7 +52,7 @@ describe('BracketTree', () => {
 
     const finalCard = container.querySelector('.final-slot .pd-card') as HTMLElement
     expect(finalCard).not.toBeNull()
-    expect(within(finalCard).getAllByText('TBD')).toHaveLength(2)
+    expect(within(finalCard).getAllByText('Por definir')).toHaveLength(2)
     expect(finalCard.style.opacity).toBe('0.6')
   })
 

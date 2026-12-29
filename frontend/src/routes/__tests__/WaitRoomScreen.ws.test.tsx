@@ -359,7 +359,7 @@ describe('WaitRoomScreen — real bracket', () => {
     expect(within(bracket).getByText('Brock')).toBeInTheDocument()
     expect(within(bracket).getByText('Gary')).toBeInTheDocument()
     // Final/3rd slots are not broadcast yet — each renders playerA/playerB as TBD.
-    expect(within(bracket).getAllByText('TBD')).toHaveLength(4)
+    expect(within(bracket).getAllByText('Por definir')).toHaveLength(4)
   })
 
   it('labels the live tournament slot from the current duel (SEMIFINAL A)', () => {

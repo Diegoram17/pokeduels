@@ -28,7 +28,7 @@ describe('HudCard', () => {
     render(<HudCard pokemon={makePokemon()} side="human" />)
     const card = screen.getByTestId('hud-human')
     expect(card).toHaveTextContent('PIKACHU')
-    expect(card).toHaveTextContent('ELECTRIC')
+    expect(card).toHaveTextContent('ELÉCTRICO')
     expect(card).toHaveTextContent('80/100')
   })
 
@@ -47,10 +47,9 @@ describe('HudCard', () => {
     expect(screen.getByTestId('hud-human').classList.contains('hud-card--rival')).toBe(false)
   })
 
-  it('shows the back sprite for the human side and the front sprite for the rival', () => {
-    const { rerender } = render(<HudCard pokemon={makePokemon()} side="human" />)
-    expect(screen.getByAltText('Pikachu')).toHaveAttribute('src', '/pikachu-back.png')
-    rerender(<HudCard pokemon={makePokemon()} side="rival" />)
-    expect(screen.getByAltText('Pikachu')).toHaveAttribute('src', '/pikachu.png')
+  it('draws one ball per team member and reports how many are standing', () => {
+    const team = [makePokemon(), makePokemon({ pokemonId: 5, fainted: true }), makePokemon({ pokemonId: 6 })]
+    render(<HudCard pokemon={team[0]} side="human" team={team} />)
+    expect(screen.getByRole('img', { name: 'Quedan 2 de 3' })).toBeInTheDocument()
   })
 })

@@ -39,21 +39,9 @@ function App() {
         Saltar al contenido
       </a>
       {recovery && (
-        <div
-          style={{
-            position: 'fixed',
-            top: 0,
-            left: 0,
-            right: 0,
-            zIndex: 1000,
-            padding: 'var(--pd-space-2) var(--pd-space-3)',
-            background: 'rgba(5, 8, 20, 0.92)',
-            backdropFilter: 'blur(14px)',
-            borderBottom: '1px solid var(--pd-border-blue-dim)',
-          }}
-        >
+        <div className="pd-recovery">
           <ErrorBanner
-            message={`La sala fue cerrada inesperadamente (${recovery.reason}).`}
+            message={`La sala fue cerrada inesperadamente${recovery.reason === 'server_restart' ? ' porque el servidor se reinició' : ''}.`}
             retryLabel="VOLVER AL LOBBY"
             onRetry={() => {
               actions.acknowledgeRoomAborted()

@@ -1,9 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
-import { Navigate, useNavigate, useSearchParams } from 'react-router-dom'
+import { Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { useMockState } from '../state/useMockState'
 import ScreenTopbar from '../components/ScreenTopbar'
 import HpBar from '../components/HpBar'
-import GlowBlob from '../components/GlowBlob'
+import Icon from '../components/Icon'
+import Sprite from '../components/Sprite'
+import TurnTimer from '../components/TurnTimer'
+import { typeLabel } from '../lib/pokemonTypes'
+import { rejectionLabel } from '../lib/rejections'
+import { playCry } from '../lib/sound'
+import { secondsLeft } from '../lib/turnClock'
 import type { DuelPokemonState, DuelState } from '../state/schema'
 import { LOW_HP_THRESHOLD, MAX_HP } from '../lib/duelBoard'
 
@@ -35,65 +41,55 @@ function BenchPokemonCard({
   const name = pokemon.name ?? String(pokemon.pokemonId)
   const type = pokemon.type ?? '—'
   const pick = () => {
-    if (selectable) onSelect(pokemon.pokemonId)
+    if (!selectable) return
+    if (!selected) playCry(pokemon.spriteUrl)
+    onSelect(pokemon.pokemonId)
   }
+
+  const status = isActive
+    ? 'YA EN COMBATE'
+    : isKo
+      ? 'FUERA DE COMBATE'
+      : selected
+        ? 'SELECCIONADO'
+        : 'ELEGIR'
 
   return (
     <div
-      className={`pd-card pd-card--flush unit-card${selectable ? ' pd-card--interactive' : ''}${isActive ? ' unit-card--active' : ''}${isKo ? ' unit-card--ko' : ''}${selectable && selected ? ' unit-card--selected' : ''}`}
+      className={`mon-tile unit-card${selectable ? ' unit-card--selectable' : ''}${isActive ? ' unit-card--active' : ''}${isKo ? ' unit-card--ko' : ''}${selectable && selected ? ' unit-card--selected' : ''}`}
+      data-type={type}
       data-testid={`bench-card-${pokemon.pokemonId}`}
       onClick={selectable ? pick : undefined}
     >
-      {isActive && <span className="flag flag--active">EN CAMPO</span>}
-      {isLowHp && (
-        <span className="flag flag--danger">
-          <span className="material-symbols-outlined" aria-hidden="true">
-            warning
-          </span>
-          EN PELIGRO
-        </span>
-      )}
-      {isKo && (
-        <div className="ko-flag">
-          <span>K.O.</span>
-        </div>
-      )}
       <div className="art">
-        {pokemon.spriteUrl ? (
-          <img src={pokemon.spriteUrl} alt={name} />
-        ) : (
-          <span className="material-symbols-outlined" aria-hidden="true" style={{ fontSize: 56, color: 'var(--pd-text-dim)' }}>
-            pets
-          </span>
-        )}
+        {pokemon.spriteUrl ? <Sprite url={pokemon.spriteUrl} alt="" variant="animated" /> : <Icon name="pets" />}
+        {isActive && <span className="flag flag--active">EN CAMPO</span>}
+        {isLowHp && <span className="flag flag--danger">EN PELIGRO</span>}
+        {isKo && <span className="ko-flag">K.O.</span>}
       </div>
-      <div className="body">
-        <div className="top-row">
-          <h2>{name.toUpperCase()}</h2>
-          <span className={`pd-badge pd-badge--${type}`}>{type.toUpperCase()}</span>
+      <div className="meta">
+        <div className="unit-card__top">
+          <h2 className="mon-tile__name">{name}</h2>
+          <span className="mon-tile__type">{typeLabel(type)}</span>
         </div>
-        <div>
-          <div className={`hp-row${isLowHp ? ' hp-row--danger' : ''}`}>
-            <span>HP</span>
-            <span>
-              {hp} / {MAX_HP}
-            </span>
-          </div>
+        <div className="unit-card__hp">
           <HpBar hp={hp} ariaLabel={`HP de ${name}`} />
+          <span className="pd-stat">
+            {hp}/{MAX_HP}
+          </span>
         </div>
         <button
           type="button"
-          className={`pd-btn pd-btn--block${selectable ? ' pd-btn--primary' : ''}`}
+          className="unit-card__pick"
           disabled={!selectable}
           aria-pressed={selectable ? selected : undefined}
-          aria-label={`${name}${isActive ? ' — desplegado actualmente' : isKo ? ' — fuera de servicio' : ''}`}
+          aria-label={`${name}${isActive ? ' — ya en combate' : isKo ? ' — fuera de combate' : ''}`}
           onClick={(e) => {
             e.stopPropagation()
             pick()
           }}
-          style={selectable && selected ? { outline: '2px solid var(--pd-yellow)', outlineOffset: 2 } : undefined}
         >
-          {isActive ? 'DESPLEGADO ACTUALMENTE' : isKo ? 'UNIDAD FUERA DE SERVICIO' : selected ? 'SELECCIONADO' : 'ENVIAR AL COMBATE'}
+          {status}
         </button>
       </div>
     </div>
@@ -126,25 +122,28 @@ function BenchList({
   )
 }
 
-function ConfirmSwapButton({ disabled, onClick }: { disabled: boolean; onClick: () => void }) {
+function ConfirmSwapButton({
+  disabled,
+  pending,
+  onClick,
+}: {
+  disabled: boolean
+  pending: boolean
+  onClick: () => void
+}) {
   return (
     <button type="button" className="pd-btn pd-btn--primary pd-btn--lg" disabled={disabled} onClick={onClick}>
-      <span className="material-symbols-outlined" aria-hidden="true">
-        swap_horiz
-      </span>
-      CONFIRMAR CAMBIO
-      <span className="pd-btn__shine" />
+      <Icon name="swap_horiz" />
+      {pending ? 'CAMBIANDO…' : 'CONFIRMAR CAMBIO'}
     </button>
   )
 }
 
 function CancelSwapButton({ onClick }: { onClick: () => void }) {
   return (
-    <button type="button" className="pd-btn pd-btn--ghost" onClick={onClick}>
-      <span className="material-symbols-outlined" aria-hidden="true">
-        logout
-      </span>
-      VOLVER AL COMBATE
+    <button type="button" className="pd-btn pd-btn--ghost pd-btn--sm" onClick={onClick}>
+      <Icon name="arrow_back" />
+      <span className="pd-btn__label">VOLVER AL COMBATE</span>
     </button>
   )
 }
@@ -231,6 +230,16 @@ function SwapScreen() {
     }
   }, [duel, duelPokemonState, player.playerId, searchParams, actions])
 
+  // The turn keeps running while the player is here: resume the board's clock.
+  const location = useLocation()
+  const turnNumber = duel?.turnNumber ?? 0
+  const [resumed] = useState(() => ({
+    turn: turnNumber,
+    seconds: secondsLeft(location.state, turnNumber),
+  }))
+  const timerSeconds =
+    resumed.turn === turnNumber ? resumed.seconds : secondsLeft(null, turnNumber)
+
   if (!duel) {
     return <Navigate to="/duel" replace />
   }
@@ -255,52 +264,41 @@ function SwapScreen() {
 
   return (
     <div className="pd-page switch-shell">
-      <GlowBlob style={{ left: '50%', top: '-10%', width: 700, height: 700, transform: 'translateX(-50%)' }} />
-
       <ScreenTopbar nickname={player.nickname}>
-        {mode === 'voluntary' && <CancelSwapButton onClick={() => navigate('/duel')} />}
+        {mode === 'voluntary' && (
+          <CancelSwapButton onClick={() => navigate('/duel', { state: location.state })} />
+        )}
       </ScreenTopbar>
 
       <main id="main-content" className="switch-main">
         <div className="switch-head">
-          <h1
-            className="pd-title pd-title--lg"
-            style={{
-              textTransform: 'uppercase',
-              letterSpacing: '.08em',
-              color: mode === 'forced' ? 'var(--pd-danger)' : 'var(--pd-blue-light)',
-            }}
-          >
-            {mode === 'forced' ? 'SELECCIÓN OBLIGATORIA' : 'SELECCIONAR POKÉMON'}
-          </h1>
-          <p className="pd-meta" style={{ marginTop: 4 }}>
-            {mode === 'forced'
-              ? 'Tu pokémon se debilitó — elige un nuevo combatiente'
-              : 'Elige qué Pokémon enviar al combate'}
-          </p>
-          {switchError && (
-            <p role="status" className="pd-label" style={{ color: 'var(--pd-danger)', textAlign: 'center', margin: '16px 0 0' }}>
-              {switchError === 'sin_respuesta_del_servidor'
-                ? 'SIN RESPUESTA DEL SERVIDOR — VOLVÉ A INTENTAR'
-                : `CAMBIO RECHAZADO — ${switchError.toUpperCase()}`}
+          <div>
+            <h1 className="pd-title pd-title--lg">
+              {mode === 'forced' ? 'SELECCIÓN OBLIGATORIA' : 'CAMBIAR POKÉMON'}
+            </h1>
+            <p className="pd-body">
+              {mode === 'forced'
+                ? 'Tu Pokémon se debilitó. Elige quién toma el relevo.'
+                : 'Elige a quién enviar. Podrás atacar en esta misma ronda.'}
             </p>
+          </div>
+          {duel.phase === 'awaiting_actions' && (
+            <TurnTimer seconds={timerSeconds} active turnKey={turnNumber} />
           )}
         </div>
+        {switchError && (
+          <p role="status" className="pd-alert">
+            {switchError === 'sin_respuesta_del_servidor'
+              ? 'Sin respuesta del servidor. Vuelve a intentarlo.'
+              : `Cambio rechazado: ${rejectionLabel(switchError)}.`}
+          </p>
+        )}
 
         {mode === 'forced' && !hasSelectable ? (
           <div className="bench-empty" role="status" data-testid="bench-empty">
-            <p className="pd-label" style={{ color: 'var(--pd-yellow)' }}>
-              SINCRONIZANDO EL EQUIPO…
-            </p>
-            <p className="pd-meta" style={{ marginTop: 8 }}>
-              No llegó la lista de Pokémon. Reintentando con el servidor.
-            </p>
-            <button
-              type="button"
-              className="pd-btn pd-btn--ghost"
-              style={{ marginTop: 16 }}
-              onClick={() => navigate('/duel')}
-            >
+            <p className="pd-title">Sincronizando el equipo…</p>
+            <p className="pd-body">No llegó la lista de Pokémon. Reintentando con el servidor.</p>
+            <button type="button" className="pd-btn pd-btn--secondary" onClick={() => navigate('/duel')}>
               VOLVER AL COMBATE
             </button>
           </div>
@@ -309,7 +307,10 @@ function SwapScreen() {
         )}
 
         <div className="switch-foot">
-          <ConfirmSwapButton disabled={!selectedId || pendingSwap != null} onClick={handleConfirm} />
+          <ConfirmSwapButton
+            disabled={!selectedId || pendingSwap != null}
+            pending={pendingSwap != null}
+            onClick={handleConfirm} />
         </div>
       </main>
     </div>
