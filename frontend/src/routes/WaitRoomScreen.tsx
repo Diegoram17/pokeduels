@@ -1,15 +1,21 @@
 import { Navigate, useNavigate } from 'react-router-dom'
 import { useEffect, useRef, useState } from 'react'
+import type { CSSProperties, ReactNode } from 'react'
 import { useMockState } from '../state/useMockState'
 import Modal from '../components/Modal'
 import ScreenTopbar from '../components/ScreenTopbar'
-import GlowBlob from '../components/GlowBlob'
+import ErrorBanner from '../components/ErrorBanner'
+import Icon from '../components/Icon'
+import Sprite from '../components/Sprite'
 import BracketTree from '../components/BracketTree'
 import type { DuelSlot, RoomState } from '../state/schema'
 import { deriveDuelSlot } from '../state/store'
 import { buildPlayerList, slotLabel } from '../lib/waitRoom'
 import { roomMode, roomModeLabel } from '../lib/rooms'
 import { createBot, removeBot, describeApiError } from '../lib/api'
+import { fetchCatalog, getCachedCatalog, pokemonById, type Pokemon } from '../lib/catalog'
+import { reconnectSocket } from '../lib/socket'
+import { useConnectionStatus } from '../hooks/useConnectionStatus'
 
 /**
  * Screen 4: Wait Room (#10 PR 2). Renders the player list, the real bracket
@@ -22,109 +28,142 @@ import { createBot, removeBot, describeApiError } from '../lib/api'
 
 function SlotLabel({ slot }: { slot: DuelSlot }) {
   return (
-    <span className="pd-badge pd-badge--outline" data-testid="slot-label">
-      {slot === '1v1' ? 'DUELO 1V1' : slotLabel(slot)}
-    </span>
+    <>{slot === '1v1' ? 'DUELO 1V1' : slotLabel(slot)}</>
   )
 }
 
-function PlayerRow({ 
-  name, 
+/** The six sprites the player drafted, shown on their own seat. */
+function OwnTeam() {
+  const [state] = useMockState()
+  const [catalog, setCatalog] = useState<Pokemon[] | null>(getCachedCatalog)
+  const { starterId, rosterIds } = state.teamSelection
+  const ids = [starterId, ...rosterIds].filter((id): id is number => id != null)
+
+  // After a reload the catalog cache is cold; the strip is a nicety, so a
+  // failed fetch just leaves it out.
+  useEffect(() => {
+    if (catalog || ids.length === 0) return
+    fetchCatalog().then(setCatalog).catch(() => {})
+  }, [catalog, ids.length])
+
+  const team = ids.map((id) => pokemonById(catalog, id)).filter((p): p is Pokemon => p != null)
+  if (team.length === 0) return null
+  return (
+    <div className="own-team">
+      {team.map((pokemon) => (
+        <Sprite key={pokemon.id} url={pokemon.sprite_url} alt={pokemon.name} />
+      ))}
+    </div>
+  )
+}
+
+function PlayerRow({
+  name,
   isBot,
   ready,
+  isSelf = false,
   playerId,
   roomCode,
-  onBotRemoved 
-}: { 
+  onBotRemoved,
+}: {
   name: string
   isBot: boolean
   ready: boolean
+  isSelf?: boolean
   playerId?: string
   roomCode?: string
   onBotRemoved?: () => void
 }) {
   const [removing, setRemoving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
 
   async function handleRemoveBot() {
     if (!roomCode || !playerId || !onBotRemoved) return
     setRemoving(true)
+    setError(null)
     try {
       await removeBot(roomCode, playerId)
       onBotRemoved()
     } catch (err) {
-      console.error('Failed to remove bot:', err)
+      setError(describeApiError(err))
     } finally {
       setRemoving(false)
     }
   }
 
+  // The backend marks bots with an emoji prefix; the icon already says it.
+  const displayName = isBot ? name.replace(/^🤖\s*/u, '') : name
+
   return (
     <div className={`player-row${ready ? ' player-row--ready' : ' player-row--pending'}`}>
-      <span className="avatar-fallback">
-        <span className="material-symbols-outlined" aria-hidden="true">
-          {isBot ? 'smart_toy' : 'person'}
-        </span>
+      <span className="player-row__avatar">
+        <Icon name={isBot ? 'smart_toy' : 'person'} fill />
       </span>
       <div className="info">
-        <div className="name">{name}</div>
+        <div className="name" style={{ '--len': displayName.length } as CSSProperties}>
+          {displayName}
+        </div>
+        <div className="player-row__state">
+          {ready && <Icon name="check_circle" fill />}
+          <span>{ready ? 'Preparado' : 'Preparándose'}</span>
+        </div>
+        {error && (
+          <p role="alert" className="pd-field__error">
+            {error}
+          </p>
+        )}
       </div>
-      {isBot && roomCode && playerId ? (
+      {isSelf && <OwnTeam />}
+      {isBot && roomCode && playerId && (
         <button
           type="button"
+          className="pd-icon-btn player-row__remove"
           onClick={handleRemoveBot}
           disabled={removing}
-          style={{
-            background: 'transparent',
-            border: 'none',
-            cursor: removing ? 'wait' : 'pointer',
-            padding: '4px',
-            display: 'flex',
-            alignItems: 'center',
-          }}
-          title="Quitar bot"
+          aria-label={`Quitar a ${displayName}`}
         >
-          <span
-            className="material-symbols-outlined"
-            aria-hidden="true"
-            style={{ color: 'var(--pd-danger)', fontSize: 20 }}
-          >
-            {removing ? 'hourglass_empty' : 'close'}
-          </span>
+          <Icon name={removing ? 'hourglass_top' : 'close'} />
         </button>
-      ) : ready ? (
-        <span
-          className="material-symbols-outlined pd-icon--fill"
-          aria-hidden="true"
-          style={{ color: 'var(--pd-yellow)' }}
-        >
-          check_circle
-        </span>
-      ) : null}
+      )}
     </div>
   )
 }
 
-function PlayerList({ 
+function PlayerList({
   players,
+  maxPlayers = players.length,
+  selfId,
   roomCode,
-  onBotRemoved 
-}: { 
+  onBotRemoved,
+  emptyAction,
+}: {
   players: ReturnType<typeof buildPlayerList>
+  maxPlayers?: number
+  selfId?: string | null
   roomCode?: string
   onBotRemoved?: () => void
+  /** Control rendered inside the first free seat. */
+  emptyAction?: ReactNode
 }) {
   return (
-    <div className="player-list" data-testid="player-list">
+    <div className={`player-list player-list--${maxPlayers}`} data-testid="player-list">
       {players.map((entry) => (
-        <PlayerRow 
-          key={entry.playerId || entry.name} 
-          name={entry.name} 
+        <PlayerRow
+          key={entry.playerId || entry.name}
+          name={entry.name}
           isBot={entry.isBot}
           ready={entry.ready}
+          isSelf={selfId != null && entry.playerId === selfId}
           playerId={entry.playerId}
           roomCode={roomCode}
           onBotRemoved={onBotRemoved}
         />
+      ))}
+      {Array.from({ length: Math.max(0, maxPlayers - players.length) }, (_, index) => (
+        <div key={`empty-${index}`} className="player-row player-row--empty">
+          <p>Esperando entrenador</p>
+          {index === 0 && emptyAction}
+        </div>
       ))}
     </div>
   )
@@ -157,7 +196,7 @@ function EnterDuelButton() {
   return (
     <button
       type="button"
-      className="pd-btn pd-btn--primary enter-combat-btn"
+      className="pd-btn pd-btn--primary pd-btn--lg enter-combat-btn"
       disabled={pendingDuelId == null}
       onClick={() => {
         if (pendingDuelId == null) return
@@ -165,26 +204,91 @@ function EnterDuelButton() {
         actions.joinDuel(pendingDuelId)
       }}
     >
-      <span className="material-symbols-outlined" aria-hidden="true">
-        sports_esports
-      </span>
       ENTRAR AL COMBATE
-      <span className="pd-btn__shine" />
     </button>
   )
 }
 
 function LeaveRoomButton() {
+  const [state, actions] = useMockState()
   const navigate = useNavigate()
+  const [confirming, setConfirming] = useState(false)
+  const stayRef = useRef<HTMLButtonElement>(null)
+  // Leaving a running tournament forfeits the player's next match server-side.
+  const forfeits = state.room?.maxPlayers === 4 && state.room.status === 'in_progress'
+
+  function leave() {
+    actions.leaveRoomWs()
+    navigate('/lobby')
+  }
+
   return (
-    <button
-      type="button"
-      className="pd-btn pd-btn--ghost pd-btn--block"
-      onClick={() => navigate('/lobby')}
-    >
-      SALIR DE LA SALA
+    <>
+      <button
+        type="button"
+        className="pd-btn pd-btn--ghost"
+        onClick={() => (forfeits ? setConfirming(true) : leave())}
+      >
+        SALIR DE LA SALA
+      </button>
+      {confirming && (
+        <Modal ariaLabel="Abandonar torneo" onClose={() => setConfirming(false)} initialFocusRef={stayRef}>
+          <h2 className="pd-title">¿Abandonar el torneo?</h2>
+          <p className="pd-body">Si sales ahora, pierdes tu próximo combate.</p>
+          <div className="pd-modal__actions">
+            <button type="button" className="pd-btn pd-btn--danger" onClick={leave}>
+              ABANDONAR
+            </button>
+            <button type="button" ref={stayRef} className="pd-btn pd-btn--secondary" onClick={() => setConfirming(false)}>
+              QUEDARME
+            </button>
+          </div>
+        </Modal>
+      )}
+    </>
+  )
+}
+
+/** Room code with one-tap copy, so it can be shared with the rival. */
+function RoomCode({ code }: { code: string }) {
+  const [copied, setCopied] = useState(false)
+
+  useEffect(() => {
+    if (!copied) return
+    const id = setTimeout(() => setCopied(false), 2000)
+    return () => clearTimeout(id)
+  }, [copied])
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(code)
+      setCopied(true)
+    } catch {
+      // Clipboard blocked: the code stays on screen to be typed by hand.
+    }
+  }
+
+  return (
+    <button type="button" className="room-share" onClick={() => void copy()} aria-label={`Copiar código ${code}`}>
+      <span className="room-share__code">{code}</span>
+      <Icon name={copied ? 'check' : 'content_copy'} />
+      <span role="status" className="room-share__hint">
+        {copied ? 'Copiado' : 'Copiar código'}
+      </span>
     </button>
   )
+}
+
+const CONNECTION_LABEL = { online: 'Conectado', connecting: 'Conectando…', offline: 'Sin conexión' }
+
+/** One line telling the player what the room is waiting for. */
+function waitingFor(room: RoomState, canEnter: boolean): string {
+  if (canEnter) return '¡Todo listo! El combate te espera.'
+  const free = room.maxPlayers - room.players.length
+  if (free > 0) return free === 1 ? 'Falta un entrenador.' : `Faltan ${free} entrenadores.`
+  const pending = room.players.filter((p) => !p.ready)
+  if (pending.length === 0) return 'Preparando el combate…'
+  return `Falta que se prepare: ${pending.map((p) => p.nickname).join(', ')}.`
 }
 
 /**
@@ -221,25 +325,17 @@ function BotManager({
   if (!hasEmptySlots) return null
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--pd-space-2)' }}>
-      <button
-        type="button"
-        className="pd-btn pd-btn--secondary pd-btn--block"
-        onClick={handleAddBots}
-        disabled={adding}
-        style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 'var(--pd-space-2)' }}
-      >
-        <span className="material-symbols-outlined" aria-hidden="true" style={{ fontSize: 20 }}>
-          smart_toy
-        </span>
-        {adding ? 'AGREGANDO...' : 'AGREGAR BOT'}
+    <>
+      <button type="button" className="pd-btn pd-btn--secondary" onClick={handleAddBots} disabled={adding}>
+        <Icon name="smart_toy" />
+        {adding ? 'AGREGANDO…' : 'AGREGAR BOT'}
       </button>
       {error && (
-        <p role="alert" className="pd-meta" style={{ color: 'var(--pd-danger)', margin: 0, textAlign: 'center' }}>
+        <p role="alert" className="pd-field__error">
           {error}
         </p>
       )}
-    </div>
+    </>
   )
 }
 
@@ -263,14 +359,10 @@ function PostDuelRematchPanel({
   const rematchRef = useRef<HTMLButtonElement>(null)
   return (
     <Modal ariaLabel="Duelo terminado" onClose={noop} initialFocusRef={rematchRef}>
-      <div data-testid="rematch-panel">
-        <h2 className="pd-title" style={{ margin: 0, color: won ? 'var(--pd-yellow)' : 'var(--pd-text-meta)' }}>
-          {won ? '¡GANASTE EL DUELO!' : 'PERDISTE EL DUELO'}
-        </h2>
-        <p className="pd-body" style={{ margin: '8px 0 20px' }}>
-          La sala sigue abierta. La revancha arranca eligiendo un equipo nuevo.
-        </p>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+      <div data-testid="rematch-panel" className={`rematch rematch--${won ? 'won' : 'lost'}`}>
+        <h2 className="pd-title pd-title--lg">{won ? '¡GANASTE EL DUELO!' : 'PERDISTE EL DUELO'}</h2>
+        <p className="pd-body">La sala sigue abierta. La revancha arranca eligiendo un equipo nuevo.</p>
+        <div className="pd-modal__actions pd-modal__actions--stack">
           <button ref={rematchRef} type="button" className="pd-btn pd-btn--primary pd-btn--block" onClick={onRematch}>
             REVANCHA
           </button>
@@ -286,6 +378,7 @@ function WaitRoomScreen() {
   const navigate = useNavigate()
   const room = state.room
   const [, forceUpdate] = useState(0)
+  const connection = useConnectionStatus()
 
   // Each match starts from a fresh team pick (the backend wipes team_selections
   // on a 1v1 finish). REVANCHA therefore clears the stale client selection and
@@ -323,92 +416,67 @@ function WaitRoomScreen() {
 
   return (
     <div className="pd-page wait-shell">
-      <GlowBlob style={{ right: '-6%', top: '20%', width: 520, height: 520 }} />
-
       <ScreenTopbar nickname={state.player.nickname}>
-        <span className="pd-meta">
-          <span
-            className="material-symbols-outlined pd-icon--fill"
-            aria-hidden="true"
-            style={{ fontSize: 16, color: 'var(--pd-yellow-mid)' }}
-          >
-            wifi
-          </span>
-          Conectado
+        <span className={`connection connection--${connection}`} role="status">
+          {CONNECTION_LABEL[connection]}
         </span>
       </ScreenTopbar>
 
       <main id="main-content" className="wait-main">
-        <aside className="pd-card wait-side">
-          <div className="wait-side-head">
-            <h2 className="pd-title" style={{ color: 'var(--pd-blue-light)' }}>
-              SALA DE ESPERA
-            </h2>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--pd-space-2)' }}>
-              {liveSlot ? (
-                <SlotLabel slot={liveSlot} />
-              ) : (
-                <span className="pd-badge pd-badge--outline" data-testid="slot-label">
-                  {roomModeLabel(roomMode(room.maxPlayers))}
-                </span>
-              )}
-              <span
-                className="pd-stat"
-                style={{
-                  background: 'rgba(6,12,30,.6)',
-                  padding: 'var(--pd-space-1) var(--pd-space-2)',
-                  borderRadius: 'var(--pd-radius-sm)',
-                }}
-              >
-                {players.length} / {room.maxPlayers}
+        <div className="wait-head">
+          <div>
+            <h1 className="pd-title pd-title--lg">SALA DE ESPERA</h1>
+            <p className="wait-head__meta">
+              <span data-testid="slot-label">
+                {liveSlot ? <SlotLabel slot={liveSlot} /> : roomModeLabel(roomMode(room.maxPlayers))}
               </span>
-            </div>
-          </div>
-
-          <PlayerList 
-            players={players} 
-            roomCode={room.code}
-            onBotRemoved={handleBotChange}
-          />
-
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--pd-space-3)' }}>
-            <BotManager room={room} onBotAdded={handleBotChange} />
-            <button
-              type="button"
-              className={`pd-btn pd-btn--block ready-toggle${isReady ? ' ready-toggle--on' : ''}`}
-              onClick={() => actions.setReady(!isReady)}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: 'var(--pd-space-2)',
-                background: isReady ? 'var(--pd-yellow)' : undefined,
-                borderColor: isReady ? 'var(--pd-yellow)' : undefined,
-                color: isReady ? '#1a1400' : undefined,
-              }}
-            >
-              <span className="material-symbols-outlined" aria-hidden="true" style={{ fontSize: 20 }}>
-                {isReady ? 'check_circle' : 'radio_button_unchecked'}
+              <span>
+                <span className="pd-stat">{`${players.length} / ${room.maxPlayers}`}</span> entrenadores
               </span>
-              {isReady ? 'LISTO ✓' : 'LISTO'}
-            </button>
-            <LeaveRoomButton />
-            <button
-              type="button"
-              className="pd-btn pd-btn--secondary pd-btn--block"
-              onClick={() => navigate('/team-select')}
-            >
-              CAMBIAR EQUIPO
-            </button>
+            </p>
           </div>
-        </aside>
+          <RoomCode code={room.code} />
+        </div>
+
+        {connection === 'offline' && (
+          <ErrorBanner message="Se perdió la conexión con el servidor" onRetry={reconnectSocket} />
+        )}
+
+        <PlayerList
+          players={players}
+          maxPlayers={room.maxPlayers}
+          selfId={state.player.playerId}
+          roomCode={room.code}
+          onBotRemoved={handleBotChange}
+          emptyAction={<BotManager room={room} onBotAdded={handleBotChange} />}
+        />
 
         {isTournament && state.tournament && (
           <BracketTree bracket={state.tournament.bracket} room={room} />
         )}
 
-        <div className="wait-enter-slot">
-          <EnterDuelButton />
+        <div className="wait-side">
+          <p className="wait-side__status" aria-live="polite">
+            {waitingFor(room, state.pendingDuelId != null)}
+          </p>
+          <div className="wait-side__main">
+            <button
+              type="button"
+              className={`pd-btn pd-btn--lg ready-toggle${isReady ? ' ready-toggle--on' : ''}`}
+              aria-pressed={isReady}
+              onClick={() => actions.setReady(!isReady)}
+            >
+              <Icon name={isReady ? 'check_circle' : 'radio_button_unchecked'} fill={isReady} />
+              {isReady ? 'ESTOY LISTO' : 'LISTO'}
+            </button>
+            <EnterDuelButton />
+          </div>
+          <div className="wait-side__more">
+            <button type="button" className="pd-btn pd-btn--ghost" onClick={() => navigate('/team-select')}>
+              CAMBIAR EQUIPO
+            </button>
+            <LeaveRoomButton />
+          </div>
         </div>
 
         {showRematch && (

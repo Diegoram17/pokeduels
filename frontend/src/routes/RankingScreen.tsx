@@ -1,7 +1,8 @@
+import type { CSSProperties } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
 import { useMockState } from '../state/useMockState'
 import ScreenTopbar from '../components/ScreenTopbar'
-import GlowBlob from '../components/GlowBlob'
+import Icon from '../components/Icon'
 import { buildProvisionalRanking, type RankingEntry } from '../lib/ranking'
 
 /**
@@ -13,56 +14,22 @@ import { buildProvisionalRanking, type RankingEntry } from '../lib/ranking'
  * the room/duel/tournament while keeping the nickname (ADR-0002).
  */
 
+const PLACE_TITLES: Record<number, string> = { 1: 'CAMPEÓN', 2: 'FINALISTA', 3: 'TERCER PUESTO', 4: 'CUARTO PUESTO' }
+
 function PodiumRow({ entry }: { entry: RankingEntry }) {
   const isFirst = entry.rank === 1
+  const title = entry.champion ? PLACE_TITLES[1] : (PLACE_TITLES[entry.rank] ?? `PUESTO ${entry.rank}`)
   return (
     <div
-      className={`podium-col${isFirst ? ' podium-col--first' : ''}`}
+      className={`podium-col podium-col--${entry.rank}${isFirst ? ' podium-col--first' : ''}`}
       data-testid="podium-row"
     >
-      <div className="pd-card podium-card">
-        <span className={`rank-chip rank-chip--${isFirst ? 'first' : 'standard'}`}>
-          #{entry.rank}
-        </span>
-
-        <span
-          className="pd-avatar podium-avatar"
-          style={{
-            width: isFirst ? 104 : 84,
-            height: isFirst ? 104 : 84,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            ...(isFirst ? { borderColor: 'var(--pd-yellow)' } : {}),
-          }}
-        >
-          <span className="material-symbols-outlined" aria-hidden="true" style={{ fontSize: 44, color: 'var(--pd-text-dim)' }}>
-            person
-          </span>
-        </span>
-
-        {isFirst && <span className="champion-badge">CAMPEÓN</span>}
-
-        <h3
-          className="podium-name"
-          style={isFirst ? { fontSize: 22, color: 'var(--pd-yellow)' } : undefined}
-        >
-          {entry.name.toUpperCase()}
-        </h3>
-
-        <div className="stat-row">
-          <div className="stat-item">
-            <span>PUESTO</span>
-            <strong>#{entry.rank}</strong>
-          </div>
-          <div className="stat-item">
-            <span>TÍTULO</span>
-            <strong>{entry.champion ? 'CAMPEÓN' : 'FINALISTA'}</strong>
-          </div>
-        </div>
+      <div className="podium-card">
+        {isFirst && <Icon name="trophy" fill />}
+        <h2 className="podium-name" style={{ '--len': entry.name.length } as CSSProperties}>{entry.name.toUpperCase()}</h2>
+        <p className={`stat-row${isFirst ? ' champion-badge' : ''}`}>{title}</p>
       </div>
-
-      <div className={`podium-base podium-base--${Math.min(entry.rank, 3)}`} />
+      <div className={`podium-base podium-base--${Math.min(entry.rank, 4)}`}>#{entry.rank}</div>
     </div>
   )
 }
@@ -83,11 +50,7 @@ function Podium({ entries }: { entries: RankingEntry[] }) {
 function PlayAgainButton({ onClick }: { onClick: () => void }) {
   return (
     <button type="button" className="pd-btn pd-btn--primary pd-btn--lg" onClick={onClick}>
-      <span className="material-symbols-outlined" aria-hidden="true">
-        replay
-      </span>
       JUGAR DE NUEVO
-      <span className="pd-btn__shine" />
     </button>
   )
 }
@@ -104,24 +67,18 @@ function RankingScreen() {
   const entries = state.finalRanking ?? buildProvisionalRanking(state)
 
   return (
-    <div className="pd-page">
-      <GlowBlob style={{ left: '50%', top: '10%', width: 800, height: 600, transform: 'translateX(-50%)' }} />
-      <div className="pd-grid-perspective" />
-
+    <div className="pd-page rank-shell">
       <ScreenTopbar nickname={state.player.nickname} />
 
       <main id="main-content" className="rank-main">
         <div className="rank-intro">
-          <span className="rank-eyebrow pd-label">TORNEO DE ENTRENADORES</span>
-          <h2 className="pd-title pd-title--lg">HALL DE LA FAMA</h2>
-          <p className="pd-body" style={{ marginTop: 8 }}>
-            Presentamos a los mejores entrenadores de la temporada.
-          </p>
+          <h1 className="pd-title pd-title--xl">HALL DE LA FAMA</h1>
+          <p className="pd-body">Así queda la clasificación de la sala {room.code}.</p>
         </div>
 
         <Podium entries={entries} />
 
-        <div style={{ marginTop: 48, zIndex: 20, position: 'relative' }}>
+        <div className="rank-foot">
           <PlayAgainButton
             onClick={() => {
               actions.resetSession()

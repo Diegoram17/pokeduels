@@ -236,7 +236,7 @@ describe('SwapScreen — forced mode', () => {
     renderSwapFromState(buildForcedSwapState(), '/swap?mode=forced')
 
     expect(screen.getByRole('button', { name: /pikachu/i })).toBeDisabled()
-    expect(screen.getByText('UNIDAD FUERA DE SERVICIO')).toBeInTheDocument()
+    expect(screen.getByText('FUERA DE COMBATE')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /snorlax/i })).toBeEnabled()
   })
 
@@ -322,7 +322,7 @@ describe('SwapScreen — voluntary mode', () => {
   it('labels the active pokemon as currently deployed and disables it', () => {
     renderSwapFromState(buildLiveVoluntaryState(), '/swap?mode=voluntary')
 
-    expect(screen.getByText('DESPLEGADO ACTUALMENTE')).toBeInTheDocument()
+    expect(screen.getByText('YA EN COMBATE')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /pikachu/i })).toBeDisabled()
   })
 
@@ -368,7 +368,7 @@ describe('SwapScreen — voluntary mode', () => {
 
     expect(screen.queryByText('DUEL-LANDED')).not.toBeInTheDocument()
     expect(screen.getByText(/CAMBIO RECHAZADO/i)).toBeInTheDocument()
-    expect(screen.getByText(/fainted/i)).toBeInTheDocument()
+    expect(screen.getByText(/debilitado/i)).toBeInTheDocument()
   })
 
   it('resyncs the duel state when the server does not answer the switch, and only errors after the retry window', () => {

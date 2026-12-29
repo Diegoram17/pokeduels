@@ -425,7 +425,7 @@ de tipo, bordes de tarjeta y filtros. Es el principal recurso de reconocimiento 
 y en combate.
 
 **Jerarquía tipográfica:** títulos y logo en Archivo (clases `.pd-title`/`.pd-logo`), HP/PP/timers/
-labels en Space Mono monoespaciado (`.pd-stat`/`.pd-label`/`.pd-meta`) para que los números no
+labels también en Archivo, con cifras tabulares (`.pd-stat`/`.pd-label`/`.pd-meta`) para que los números no
 bailen al cambiar — ver `useTypeEffectiveness`-adjacent hook y `lib/typeColors.js` en la
 estructura de componentes (§5) para la implementación real en React.
 

@@ -116,7 +116,7 @@ describe('App — room:aborted global recovery banner (F3)', () => {
   it('shows the recovery banner with the reason and a VOLVER AL LOBBY button while the stale screen stays mounted', () => {
     renderApp()
 
-    expect(screen.getByRole('alert')).toHaveTextContent('server_restart')
+    expect(screen.getByRole('alert')).toHaveTextContent(/el servidor se reinició/i)
     expect(
       screen.getByRole('button', { name: 'VOLVER AL LOBBY' }),
     ).toBeInTheDocument()

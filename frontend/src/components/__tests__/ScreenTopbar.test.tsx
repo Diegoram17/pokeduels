@@ -25,11 +25,11 @@ describe('ScreenTopbar', () => {
   })
 
   // Fase 7: canonical 3-slot layout (design "ScreenTopbar canonical 3-slot").
-  // The slot structure IS the contract: nickname left, logo absolutely centered,
+  // The slot structure IS the contract: logo first, nickname next to it,
   // per-screen action slot right. jsdom cannot resolve the absolute-position CSS,
   // so the slot membership of each piece of content is the observable proxy.
 
-  it('renders the Poke-duels logo inside the centered .pd-topbar__logo slot', () => {
+  it('renders the Poke-duels logo inside the .pd-topbar__logo slot', () => {
     const { container } = render(<ScreenTopbar nickname="Ash Ketchum" />)
     const logoSlot = container.querySelector('.pd-topbar__logo')
     expect(logoSlot).not.toBeNull()

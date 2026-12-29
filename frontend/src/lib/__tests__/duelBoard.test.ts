@@ -32,10 +32,10 @@ describe('MOVE_SLOTS', () => {
 
 describe('moveDamageLabel', () => {
   it('formats the damage percentage for each move slot', () => {
-    expect(moveDamageLabel(0)).toBe('25% DMG')
-    expect(moveDamageLabel(1)).toBe('20% DMG')
-    expect(moveDamageLabel(2)).toBe('15% DMG')
-    expect(moveDamageLabel(3)).toBe('10% DMG')
+    expect(moveDamageLabel(0)).toBe('25 de daño')
+    expect(moveDamageLabel(1)).toBe('20 de daño')
+    expect(moveDamageLabel(2)).toBe('15 de daño')
+    expect(moveDamageLabel(3)).toBe('10 de daño')
   })
 })
 

@@ -304,7 +304,7 @@ describe('LobbyScreen', () => {
     await user.click(screen.getByRole('button', { name: 'Reglas del juego' }))
 
     const dialog = screen.getByRole('dialog', { name: 'Reglas del juego' })
-    expect(within(dialog).getByText('⚡ DUELOS POKÉMON')).toBeInTheDocument()
+    expect(within(dialog).getByText('DUELOS POKÉMON')).toBeInTheDocument()
     expect(within(dialog).getByText('Armá tu Escuadrón')).toBeInTheDocument()
     expect(within(dialog).getByText('Reglas de Batalla')).toBeInTheDocument()
     expect(within(dialog).getByText('Formato de Juego')).toBeInTheDocument()

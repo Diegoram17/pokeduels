@@ -1,18 +1,24 @@
 import { useEffect, useRef, useState } from 'react'
-import { Navigate, useNavigate } from 'react-router-dom'
+import { Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { useMockState } from '../state/useMockState'
-import type { DuelPokemonState } from '../state/schema'
+import type { AttackEvent, DuelPokemonState, DuelState } from '../state/schema'
 import type { MoveIndex } from '../lib/moveIndex'
 import Modal from '../components/Modal'
 import ScreenTopbar from '../components/ScreenTopbar'
 import { HudCard } from '../components/PokemonCard'
 import { humanActivePokemon, rivalActivePokemon, computePostDuelRoute } from '../lib/duelFlow'
-import { useAttackReplay } from '../state/hooks/useAttackReplay'
+import Icon from '../components/Icon'
+import Sprite from '../components/Sprite'
+import TurnTimer from '../components/TurnTimer'
+import { typeLabel } from '../lib/pokemonTypes'
+import { rejectionLabel } from '../lib/rejections'
+import { playCry } from '../lib/sound'
+import { secondsLeft, startClock, type TurnClock } from '../lib/turnClock'
+import { useAttackReplay, type Strike } from '../state/hooks/useAttackReplay'
 import {
   BASIC_ATTACK_INDEX,
   LEAD_SELECTION_TIMEOUT_SECONDS,
   MOVE_SLOTS,
-  TURN_TIMEOUT_SECONDS,
   isBasicAttack,
   moveDamageLabel,
   moveNameForType,
@@ -27,80 +33,34 @@ import {
  * bracket+noFinalRanking -> wait/go-now choice.
  */
 
-/**
- * Presentation-only countdown (#10): it ticks and resets per turn but NEVER
- * submits an action on expiry — the server owns turn resolution.
- */
-function TimerRing({
-  seconds,
-  active,
-  turnKey,
-}: {
-  seconds: number
-  active: boolean
-  turnKey: number
-}) {
-  const [remaining, setRemaining] = useState(seconds)
-
-  // Reset the countdown whenever a new turn starts.
-  useEffect(() => {
-    setRemaining(seconds)
-  }, [seconds, turnKey])
-
-  // One 1-second tick per remaining unit while the timer is armed.
-  useEffect(() => {
-    if (!active) return
-    const id = setInterval(() => setRemaining((r) => Math.max(0, r - 1)), 1000)
-    return () => clearInterval(id)
-  }, [active, turnKey, seconds])
-
-  return (
-    <div
-      className="duel-timer"
-      data-testid="timer-ring"
-    >
-      <span className="pd-stat pd-stat--xl" style={{ color: 'var(--pd-yellow)' }}>
-        {String(remaining).padStart(2, '0')}
-      </span>
-    </div>
-  )
-}
-
 function MoveButton({
   index,
   disabled,
   pp,
   type,
+  chosen,
   onAttack,
 }: {
   index: MoveIndex
   disabled: boolean
   pp: number
   type: string | undefined
+  chosen: boolean
   onAttack: (index: MoveIndex) => void
 }) {
-  const name = moveNameForType(type, index)
   const basic = isBasicAttack(index)
   return (
     <button
       type="button"
-      className={`pd-card move-btn${basic ? ' move-btn--weak' : ''}`}
+      className={`move-btn${basic ? ' move-btn--weak' : ''}${chosen ? ' move-btn--chosen' : ''}`}
+      data-type={basic ? undefined : type}
       disabled={disabled}
       onClick={() => onAttack(index)}
     >
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%' }}>
-        <span style={{ font: '800 16px/1.2 var(--pd-font-display)', color: '#fff', textTransform: 'uppercase' }}>
-          {name}
-        </span>
-        <span style={{ font: '700 13px/1 var(--pd-font-mono)', color: basic ? 'var(--pd-text-meta)' : 'var(--pd-blue-light)' }}>
-          {moveDamageLabel(index)}
-        </span>
-      </div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%' }}>
-        <span className="pd-badge" style={{ background: 'rgba(120,180,255,.14)', color: 'var(--pd-text-meta)' }}>
-          {basic ? 'PP ∞' : `PP ${pp}/4`}
-        </span>
-      </div>
+      <kbd aria-hidden="true">{index + 1}</kbd>
+      <span className="move-name">{moveNameForType(type, index)}</span>
+      <span className="move-dmg">{moveDamageLabel(index)}</span>
+      <span className="move-pp">{basic ? 'PP ∞' : `PP ${pp}/4`}</span>
     </button>
   )
 }
@@ -108,10 +68,12 @@ function MoveButton({
 function MoveButtonGrid({
   disabled,
   active,
+  chosen,
   onAttack,
 }: {
   disabled: boolean
   active: DuelPokemonState | undefined
+  chosen: MoveIndex | null
   onAttack: (index: MoveIndex) => void
 }) {
   // Insufficient-PP prevention: a move with 0 remaining PP is shown disabled
@@ -123,6 +85,20 @@ function MoveButtonGrid({
     if (index === 1) return active.ppMove2
     return active.ppMove3
   }
+
+  // Keys 1-4 pick a move: turns last ten seconds.
+  useEffect(() => {
+    if (disabled) return
+    function handleKey(event: KeyboardEvent) {
+      if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) return
+      if (document.querySelector('[role="dialog"]')) return
+      const index = Number(event.key) - 1
+      if (index in MOVE_SLOTS && ppOf(index as MoveIndex) > 0) onAttack(index as MoveIndex)
+    }
+    document.addEventListener('keydown', handleKey)
+    return () => document.removeEventListener('keydown', handleKey)
+  })
+
   return (
     <div className="move-grid">
       {MOVE_SLOTS.map((_, i) => (
@@ -132,11 +108,67 @@ function MoveButtonGrid({
           disabled={disabled || ppOf(i as MoveIndex) <= 0}
           pp={ppOf(i as MoveIndex)}
           type={active?.type}
+          chosen={chosen === i}
           onAttack={onAttack}
         />
       ))}
     </div>
   )
+}
+
+/** "¡Es supereficaz!" and friends, from the server's multiplier. */
+function effectivenessLabel(multiplier: number): string | null {
+  if (multiplier > 1) return '¡Supereficaz!'
+  if (multiplier < 1) return 'Poco eficaz'
+  return null
+}
+
+function describeAttack(event: AttackEvent, humanId: number): string | null {
+  if (event.type !== 'resolved') return null
+  const mine = event.playerId === humanId
+  const label = effectivenessLabel(Number(event.effectiveness ?? 1))
+  return [
+    mine ? `Quitaste ${event.damage} PS.` : `El rival te quitó ${event.damage} PS.`,
+    label && (label.endsWith('!') ? label : `${label}.`),
+    event.fainted && (mine ? '¡Rival debilitado!' : 'Tu Pokémon se debilitó.'),
+  ]
+    .filter(Boolean)
+    .join(' ')
+}
+
+/** Battle text box: the most urgent thing first, then the last round, then the prompt. */
+function battleMessage(
+  duel: DuelState,
+  { humanId, active, chosen }: { humanId: number; active?: DuelPokemonState; chosen: MoveIndex | null },
+): string | null {
+  if (duel.opponentDisconnected) return 'Tu rival se desconectó. Si no vuelve, ganas el duelo.'
+  if (duel.lastRejection) return `Movimiento rechazado: ${rejectionLabel(duel.lastRejection.reason)}.`
+  if (duel.phase === 'lead_selection' || duel.phase === 'finished') return null
+  if (chosen != null) return `${moveNameForType(active?.type, chosen)} preparado. Esperando al rival…`
+  const round = (duel.attackSequence ?? [])
+    .map((event) => describeAttack(event, humanId))
+    .filter(Boolean)
+    .join(' ')
+  if (round) return round
+  return active ? `¿Qué hará ${active.name}?` : null
+}
+
+function DamagePop({ strikes, side }: { strikes: Strike[]; side: Strike['target'] }) {
+  return strikes
+    .filter((strike) => strike.target === side)
+    .map((strike) => {
+      const label = effectivenessLabel(strike.effectiveness)
+      return (
+        <span
+          key={strike.key}
+          className={`damage-pop${strike.effectiveness > 1 ? ' damage-pop--super' : ''}`}
+          aria-hidden="true"
+        >
+          -{strike.damage}
+          {label && <small>{label}</small>}
+        </span>
+      )
+    })
 }
 
 function LeadPicker({
@@ -154,6 +186,7 @@ function LeadPicker({
     const id = setInterval(() => setRemaining((r) => Math.max(0, r - 1)), 1000)
     return () => clearInterval(id)
   }, [])
+  const picked = roster.find((p) => p.isActive)
 
   return (
     <div className="lead-picker" data-testid="lead-picker">
@@ -161,16 +194,15 @@ function LeadPicker({
         <span
           data-testid="lead-countdown"
           className="lead-picker__count"
+          role="timer"
           aria-label="Segundos restantes"
         >
           {String(remaining).padStart(2, '0')}
         </span>
         <div>
-          <h2 className="pd-title" style={{ margin: 0 }}>
-            ELIGE TU PRIMER POKÉMON
-          </h2>
-          <p className="pd-meta" style={{ margin: '2px 0 0' }}>
-            Selecciona el Pokémon que abrirá el combate.
+          <h1 className="pd-title pd-title--lg">ELIGE TU PRIMER POKÉMON</h1>
+          <p className="pd-body">
+            {picked ? `${picked.name} abrirá el combate. Esperando al rival…` : 'Será el que abra el combate.'}
           </p>
         </div>
       </div>
@@ -179,33 +211,23 @@ function LeadPicker({
           <button
             key={p.pokemonId}
             type="button"
-            className="pd-card pd-card--flush pd-card--interactive lead-card"
+            className={`mon-tile lead-card${p.isActive ? ' mon-card--selected' : ''}`}
+            data-type={p.type}
             aria-label={p.name}
-            onClick={() => onPick(p.pokemonId)}
+            aria-pressed={p.isActive}
+            onClick={() => {
+              playCry(p.spriteUrl)
+              onPick(p.pokemonId)
+            }}
           >
-            <div className="art">
-              {p.spriteUrl ? (
-                <img src={p.spriteUrl} alt="" />
-              ) : (
-                <span
-                  className="material-symbols-outlined"
-                  aria-hidden="true"
-                  style={{ fontSize: 56, color: 'var(--pd-text-dim)' }}
-                >
-                  pets
-                </span>
-              )}
-              <span className={`pd-badge pd-badge--${p.type} type-tag`}>{p.type.toUpperCase()}</span>
-            </div>
-            <div className="meta">
-              <h4>{p.name.toUpperCase()}</h4>
-              <span className="lead-card__cta">
-                <span className="material-symbols-outlined" aria-hidden="true">
-                  bolt
-                </span>
-                ELEGIR
-              </span>
-            </div>
+            <span className="art">
+              {p.spriteUrl ? <Sprite url={p.spriteUrl} alt="" variant="animated" /> : <Icon name="pets" />}
+            </span>
+            <span className="meta">
+              <span className="mon-tile__name">{p.name}</span>
+              <span className="mon-tile__type">{typeLabel(p.type)}</span>
+              <span className="lead-card__cta">{p.isActive ? 'ELEGIDO' : 'ELEGIR'}</span>
+            </span>
           </button>
         ))}
       </div>
@@ -225,23 +247,23 @@ function PostDuelChoice({
 }) {
   if (waiting) {
     return (
-      <div data-testid="post-duel-choice">
-        <p role="status" className="pd-label" style={{ color: 'var(--pd-yellow)', margin: 0 }}>
-          ESPERANDO RESULTADOS FINALES…
+      <div data-testid="post-duel-choice" className="post-duel">
+        <p role="status" className="pd-title">
+          Esperando los resultados finales…
         </p>
       </div>
     )
   }
   return (
-    <div data-testid="post-duel-choice">
-      <h2 className="pd-title" style={{ margin: 0 }}>
+    <div data-testid="post-duel-choice" className="post-duel">
+      <h2 className="pd-title pd-title--lg">
         ¿ESPERAR O VER RESULTADOS?
       </h2>
-      <p className="pd-body" style={{ margin: '8px 0 16px' }}>
+      <p className="pd-body">
         Tu duelo terminó y la sala sigue abierta. Puedes esperar el resultado
         final o ver una clasificación provisional ahora.
       </p>
-      <div style={{ display: 'flex', gap: 12 }}>
+      <div className="pd-modal__actions">
         <button type="button" className="pd-btn pd-btn--secondary" onClick={onWait}>
           ESPERAR
         </button>
@@ -270,13 +292,13 @@ function PostVictoryLeadModal({
   const continueRef = useRef<HTMLButtonElement>(null)
   return (
     <Modal ariaLabel="Ganaste el versus" onClose={onChange} initialFocusRef={continueRef}>
-      <h2 className="pd-title" style={{ marginBottom: 8 }}>
+      <h2 className="pd-title">
         ¡GANASTE ESTE VERSUS!
       </h2>
-      <p className="pd-body" style={{ marginBottom: 24 }}>
+      <p className="pd-body">
         ¿Quieres seguir con este Pokémon o elegir uno nuevo?
       </p>
-      <div style={{ display: 'flex', gap: 12, justifyContent: 'center' }}>
+      <div className="pd-modal__actions">
         <button type="button" ref={continueRef} className="pd-btn pd-btn--primary" onClick={onContinue}>
           CONTINUAR
         </button>
@@ -305,13 +327,13 @@ function PostRoundSwitchModal({
   return (
     <Modal ariaLabel="Ganaste el versus" onClose={onContinue} initialFocusRef={continueRef}>
       <div data-testid="post-round-switch">
-        <h2 className="pd-title" style={{ marginBottom: 8 }}>
+        <h2 className="pd-title">
           ¡GANASTE ESTE VERSUS!
         </h2>
-        <p className="pd-body" style={{ marginBottom: 24 }}>
+        <p className="pd-body">
           ¿Deseas mantener tu Pokémon actual o cambiarlo?
         </p>
-        <div style={{ display: 'flex', gap: 12, justifyContent: 'center' }}>
+        <div className="pd-modal__actions">
           <button type="button" ref={continueRef} className="pd-btn pd-btn--primary" onClick={onContinue}>
             CONTINUAR
           </button>
@@ -347,17 +369,15 @@ function SurrenderConfirmModal({
 
   return (
     <Modal ariaLabel="Confirmar rendirse" onClose={onCancel} initialFocusRef={cancelBtnRef}>
-      <h2 className="pd-title" style={{ marginBottom: 8 }}>
+      <h2 className="pd-title">
         ¿RENDIRSE?
       </h2>
-      <p className="pd-body" style={{ marginBottom: 24 }}>
+      <p className="pd-body">
         Si te rindes, el duelo termina y pierdes el combate.
       </p>
-      <div style={{ display: 'flex', gap: 12, justifyContent: 'center' }}>
+      <div className="pd-modal__actions">
         <button type="button" ref={confirmBtnRef} className="pd-btn pd-btn--danger" onClick={onConfirm}>
-          <span className="material-symbols-outlined" aria-hidden="true">
-            logout
-          </span>
+          <Icon name="logout" />
           RENDIRSE
         </button>
         <button type="button" ref={cancelBtnRef} className="pd-btn pd-btn--secondary" onClick={onCancel}>
@@ -370,11 +390,9 @@ function SurrenderConfirmModal({
 
 function SurrenderButton({ onClick }: { onClick: () => void }) {
   return (
-    <button type="button" className="pd-btn pd-btn--danger" onClick={onClick}>
-      <span className="material-symbols-outlined" aria-hidden="true">
-        logout
-      </span>
-      RENDIRSE / SALIR
+    <button type="button" className="pd-btn pd-btn--danger pd-btn--sm" onClick={onClick}>
+      <Icon name="flag" />
+      <span className="pd-btn__label">RENDIRSE</span>
     </button>
   )
 }
@@ -532,12 +550,35 @@ function DuelBoardScreen() {
   // the hook accepts a null duel (Rules of Hooks).
   const humanSpriteRef = useRef<HTMLImageElement>(null)
   const rivalSpriteRef = useRef<HTMLImageElement>(null)
-  const { replaying } = useAttackReplay(
+  const { replaying, strikes } = useAttackReplay(
     duel,
     state.player.playerId,
     humanSpriteRef,
     rivalSpriteRef,
   )
+
+  // The move sent this turn, so the player sees it registered while the rival
+  // decides. It stops applying on the next turn or if the server rejects it.
+  const [submitted, setSubmitted] = useState<{
+    turn: number
+    index: MoveIndex
+    rejection: DuelState['lastRejection']
+  } | null>(null)
+
+  // The countdown keeps its deadline across a visit to the swap screen.
+  const location = useLocation()
+  const turnNumber = duel?.turnNumber ?? 0
+  const [resumed] = useState(() => ({
+    turn: turnNumber,
+    seconds: secondsLeft(location.state, turnNumber),
+  }))
+  const turnSeconds = secondsLeft(null, turnNumber)
+  const timerSeconds = resumed.turn === turnNumber ? resumed.seconds : turnSeconds
+  const awaitingActions = duel?.phase === 'awaiting_actions'
+  const clockRef = useRef<TurnClock | null>(null)
+  useEffect(() => {
+    clockRef.current = awaitingActions ? startClock(turnNumber, timerSeconds) : null
+  }, [awaitingActions, turnNumber, timerSeconds])
 
   // The `!duel` redirect happens AFTER every hook above has been declared —
   // moving it earlier would make hook calls conditional (see Rules of Hooks).
@@ -562,18 +603,25 @@ function DuelBoardScreen() {
 
   const handleAttack = (index: MoveIndex) => {
     actions.submitAction(index)
+    setSubmitted({ turn: duel.turnNumber, index, rejection: duel.lastRejection })
   }
+  const chosen =
+    submitted?.turn === duel.turnNumber && submitted.rejection === duel.lastRejection
+      ? submitted.index
+      : null
+  const openSwap = () => navigate('/swap?mode=voluntary', { state: clockRef.current })
 
   const isTournament = state.tournament != null
   const showPostDuelChoice = duel.phase === 'finished' && isTournament && state.finalRanking == null
-  const myRoster = state.duelPokemonState.filter(
-    (p) => p.ownerId === Number(state.player.playerId),
-  )
+  const humanId = Number(state.player.playerId)
+  const myRoster = state.duelPokemonState.filter((p) => p.ownerId === humanId)
+  const rivalRoster = state.duelPokemonState.filter((p) => p.ownerId !== humanId)
+  const message = battleMessage(duel, { humanId, active: humanActive, chosen })
 
   return (
     <div
-      className={`pd-page duel-shell${
-        duel.phase === 'lead_selection' ? ' duel-shell--lead' : ''
+      className={`pd-page duel-shell${duel.phase === 'lead_selection' ? ' duel-shell--lead' : ''}${
+        showPostDuelChoice ? ' duel-shell--done' : ''
       }`}
     >
       <ScreenTopbar nickname={state.player.nickname}>
@@ -595,78 +643,57 @@ function DuelBoardScreen() {
           onContinue={() => setShowPostRoundSwitch(false)}
           onChange={() => {
             setShowPostRoundSwitch(false)
-            navigate('/swap?mode=voluntary')
+            openSwap()
           }}
         />
       )}
 
       <main id="main-content" className="duel-main">
+        {/* Two type colours meeting on a diagonal; classic staging: rival at the
+            back right, own Pokémon in front on the left. */}
         <div className="duel-arena">
-          <div className="pd-scrim-v" />
-          <div className="pd-scrim-d" />
+          <div className="arena-side arena-side--rival" data-type={rivalActive?.type} />
+          <div className="arena-side arena-side--human" data-type={humanActive?.type} />
 
-          <TimerRing
-            seconds={TURN_TIMEOUT_SECONDS}
-            active={duel.phase === 'awaiting_actions' && canAct}
-            turnKey={duel.turnNumber}
-          />
-
-          <div
-            className="duel-hud"
-          >
-            {humanActive && <HudCard pokemon={humanActive} side="human" />}
+          <div className="arena-spot arena-spot--human">
+            {humanActive && (
+              <div className="sprite-wrap" key={humanActive.pokemonId}>
+                <Sprite ref={humanSpriteRef} url={humanActive.backSpriteUrl} alt={humanActive.name} variant="animated" />
+              </div>
+            )}
+            <DamagePop strikes={strikes} side="human" />
+          </div>
+          <div className="arena-spot arena-spot--rival">
             {rivalActive ? (
-              <HudCard pokemon={rivalActive} side="rival" />
+              <div className="sprite-wrap sprite-wrap--rival" key={rivalActive.pokemonId}>
+                <Sprite ref={rivalSpriteRef} url={rivalActive.spriteUrl} alt={rivalActive.name} variant="animated" />
+              </div>
             ) : opponentChoosing ? (
-              <div className="pd-card hud-card--waiting" data-testid="rival-choosing">
-                <span className="material-symbols-outlined" aria-hidden="true">
-                  hourglass_top
-                </span>
-                <p className="pd-label" style={{ margin: 0 }}>
-                  EL RIVAL ESTÁ ELIGIENDO SU POKÉMON…
-                </p>
+              <div className="sprite-wrap sprite-wrap--rival sprite-wrap--empty" aria-hidden="true">
+                <span className="pd-pokeball" />
               </div>
             ) : null}
+            <DamagePop strikes={strikes} side="rival" />
           </div>
 
-          {/* Free-standing arena field sprites (Prototipos/5): own pokemon
-              seen from the back, rival from the front. PR8 attaches the
-              attack-replay keyframes to these wrappers. */}
-          {humanActive && (
-            <div className="sprite-wrap">
-              <img
-                ref={humanSpriteRef}
-                src={humanActive.backSpriteUrl}
-                alt={humanActive.name}
-              />
-            </div>
-          )}
-          {rivalActive ? (
-            <div className="sprite-wrap sprite-wrap--rival">
-              <img
-                ref={rivalSpriteRef}
-                src={rivalActive.spriteUrl}
-                alt={rivalActive.name}
-              />
-            </div>
-          ) : opponentChoosing ? (
-            <div className="sprite-wrap sprite-wrap--rival sprite-wrap--empty" aria-hidden="true">
-              <span className="material-symbols-outlined">catching_pokemon</span>
-            </div>
-          ) : null}
+          <div className="duel-hud">
+            {rivalActive ? (
+              <HudCard pokemon={rivalActive} side="rival" team={rivalRoster} />
+            ) : opponentChoosing ? (
+              <div className="hud-card hud-card--rival hud-card--waiting" data-testid="rival-choosing">
+                El rival está eligiendo su Pokémon…
+              </div>
+            ) : null}
+            {humanActive && <HudCard pokemon={humanActive} side="human" team={myRoster} />}
+          </div>
+
+          <TurnTimer seconds={timerSeconds} active={awaitingActions && canAct} turnKey={duel.turnNumber} />
         </div>
 
-        <div
-          className="duel-command"
-        >
-          {duel.opponentDisconnected && (
-            <p role="status" className="pd-label" style={{ color: 'var(--pd-danger)', margin: 0 }}>
-              TU RIVAL SE DESCONECTÓ
-            </p>
-          )}
-          {duel.lastRejection && (
-            <p role="status" className="pd-label" style={{ color: 'var(--pd-yellow)', margin: 0 }}>
-              MOVIMIENTO RECHAZADO — {duel.lastRejection.reason}
+        <div className="duel-command">
+          {message && (
+            <p role="status" className="battle-text">
+              {message}
             </p>
           )}
           {duel.phase === 'lead_selection' ? (
@@ -697,23 +724,16 @@ function DuelBoardScreen() {
             />
           ) : (
             <>
-              <MoveButtonGrid disabled={!canAct} active={humanActive} onAttack={handleAttack} />
-              {/* QA-round-4: the swap action lives at the TOP of the right-hand
-                  action column — level with the top move row and the enemy
-                  status card — not floating under the moves. */}
-              <div className="action-aside">
-                <button
-                  type="button"
-                  className="pd-btn pd-btn--secondary pd-btn--block"
-                  disabled={!canAct}
-                  onClick={() => navigate('/swap?mode=voluntary')}
-                >
-                  <span className="material-symbols-outlined" aria-hidden="true">
-                    swap_horiz
-                  </span>
-                  CAMBIAR POKÉMON
-                </button>
-              </div>
+              <MoveButtonGrid
+                disabled={!canAct}
+                active={humanActive}
+                chosen={chosen}
+                onAttack={handleAttack}
+              />
+              <button type="button" className="pd-btn pd-btn--secondary swap-btn" disabled={!canAct} onClick={openSwap}>
+                <Icon name="swap_horiz" />
+                CAMBIAR POKÉMON
+              </button>
             </>
           )}
         </div>
@@ -723,4 +743,4 @@ function DuelBoardScreen() {
 }
 
 export default DuelBoardScreen
-export { MoveButton, MoveButtonGrid, SurrenderButton, SurrenderConfirmModal, TimerRing }
+export { MoveButton, MoveButtonGrid, SurrenderButton, SurrenderConfirmModal }

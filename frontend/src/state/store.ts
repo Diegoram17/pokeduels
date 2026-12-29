@@ -235,6 +235,7 @@ export type MockStateAction =
   | { type: 'roomAborted'; reason: string }
   | { type: 'roomAbortedAcknowledged' }
   | { type: 'roomJoinRejected' }
+  | { type: 'roomLeft' }
   | { type: 'resetSession' }
 
 export function reduceMockState(state: MockState, action: MockStateAction): MockState {
@@ -296,8 +297,16 @@ export function reduceMockState(state: MockState, action: MockStateAction): Mock
 
     // duel:start { duelId } — the server announced a duel the player can join.
     // The pointer is cleared once duel:state resolves into state.duel.
-    case 'pendingDuelSet':
+    // In a tournament the server announces every duel of the round to the whole
+    // room, so the ones the bracket assigns to other players are ignored.
+    case 'pendingDuelSet': {
+      const pairing = Object.values(state.tournament?.bracket ?? {}).find(
+        (p) => p?.duelId === action.duelId,
+      )
+      const me = state.player.playerId
+      if (pairing && pairing.playerA !== me && pairing.playerB !== me) return state
       return { ...state, pendingDuelId: action.duelId }
+    }
 
     case 'pendingDuelClear':
       return { ...state, pendingDuelId: null }
@@ -430,6 +439,8 @@ export function reduceMockState(state: MockState, action: MockStateAction): Mock
     case 'roomAbortedAcknowledged':
       return { ...state, roomAborted: null }
 
+    // Explicit leave: same reset as a rejected join.
+    case 'roomLeft':
     // room:join_rejected — the persisted room no longer exists server-side
     // (finished/aborted/deleted). Reset the room-scoped slice so WaitRoomScreen
     // (which redirects to /lobby when !room) bounces the user instead of
