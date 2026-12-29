@@ -566,7 +566,7 @@ button.mon-tile:active:not(:disabled){transform:scale(.97)}
 @keyframes pd-enter{from{transform:translateY(-30%) scale(.5);opacity:0}}
 @keyframes pd-wobble{0%,60%,100%{transform:rotate(0)}15%{transform:rotate(-18deg)}35%{transform:rotate(16deg)}}
 
-.duel-hud{position:absolute;inset:0;pointer-events:none}
+.duel-hud{position:absolute;inset:0;z-index:2;pointer-events:none}
 .hud-card{position:absolute;width:clamp(180px,28cqw,320px);padding:var(--pd-space-3) var(--pd-space-4);background:var(--pd-bg-black);border-radius:var(--pd-radius-sm);pointer-events:auto}
 .hud-card--rival{left:var(--pd-gutter);top:var(--pd-space-4)}
 .hud-card--human{right:var(--pd-gutter);bottom:var(--pd-space-4)}
