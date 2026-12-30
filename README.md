@@ -17,16 +17,28 @@
 
 </div>
 
-Elegí un inicial exclusivo y cinco compañeros, combatí turno a turno con las ventajas de tipo y noqueá a los seis Pokémon del rival. Sin niveles, sin objetos y sin cuentas: solo un apodo.
+Elegí un inicial exclusivo y cinco compañeros, combatí turno a turno con las ventajas de tipo y noqueá a los seis Pokémon del rival. Jugá con amigos o contra Ash, Misty, Brock y otros entrenadores de Kanto, cada uno con su equipo. Sin niveles, sin objetos y sin cuentas: solo un apodo.
 
-<img src="docs/img/duelo.gif" alt="Un duelo en marcha: Charmander contra Slowbro, con golpes supereficaces y un KO" width="100%">
+<img src="docs/img/duelo.gif" alt="Un duelo en marcha: Charmander contra el Vileplume de Erika, con golpes supereficaces y un KO" width="100%">
+
+---
+
+## Novedades de la v1.1
+
+- **Interfaz rediseñada:** el color de cada tipo pinta las fichas y la arena, y la ficha de estado va junto a su Pokémon.
+- **Entrenadores de Kanto:** los bots son diez personajes conocidos, con su retrato y su equipo a la vista en la sala de espera.
+- **Música por etapa:** inicio, selección, combate y victoria, con un botón para silenciar todo.
+- **Ataques con más peso:** impacto propio de cada tipo, sonido de golpe y animación de KO.
+- **Torneos con bots:** los duelos entre bots se juegan solos y cada jugador entra automáticamente a su próximo combate.
+
+El detalle está en el [historial de cambios entre v1.0 y v1.1](https://github.com/Diegoram17/pokeduels/compare/v1.0...v1.1).
 
 ---
 
 ## Cómo jugar
 
 1. Ingresá un apodo → caés en el lobby.
-2. Creá o unite a una sala (**1v1** = 2 lugares, **torneo** = 4 lugares). Podés agregar un bot para llenar un lugar.
+2. Creá o unite a una sala (**1v1** = 2 lugares, **torneo** = 4 lugares). Podés agregar bots para llenar los lugares libres.
 3. Elegí **1 inicial exclusivo** (ningún otro jugador de la sala puede compartirlo) + **5 Pokémon** de plantel.
 4. Marcate listo. Cuando todos los lugares están listos arranca el duelo; elegí tu Pokémon líder (30s de timer).
 5. En cada turno (10s de timer) elegí uno de **4 movimientos** — 3 gastan PP (25 / 20 / 15 de daño), el movimiento 4 es ilimitado (10 de daño) — o cambiá de Pokémon. Las ventajas de tipo aplican un multiplicador ×2 / ×1 / ×0.5.
@@ -99,7 +111,7 @@ Capas, componentes, secuencia de un turno, fases del duelo y modelo de datos: **
 | Carpeta | Responsabilidad |
 |---|---|
 | `app.js` / `server.js` | Factory de la app Express · bootstrap de HTTP + Socket.IO · apagado ordenado · reconciliación al arrancar |
-| `ws/` | Capa de WebSocket — `index.js` (composition root), `duelContext.js`, handlers de sala/equipo/duelo, `turnCycle.js`, `tournamentLifecycle.js`, `botManager.js`, registros de timers |
+| `ws/` | Capa de WebSocket — `index.js` (composition root), `duelContext.js`, handlers de sala/equipo/duelo, `turnCycle.js`, `tournamentLifecycle.js`, `botManager.js`, `botTrainers.js` (entrenadores y equipos), `botDuel.js` (duelos entre bots), registros de timers |
 | `routes/` | REST — `session.js`, `rooms.js`, `catalog.js` |
 | `engine/` | Reglas del juego — `roundResolver.js`, `stateMachine.js`, `switchValidation.js`, `damageCalc.js`, `typeEffectiveness.js` |
 | `repositories/` | Acceso a datos — `duelRepository.js` como barrel sobre `duelQueries.js` / `duelTransactions.js` / `duelStateMapper.js` |
@@ -182,4 +194,4 @@ diagnóstico están mergeadas a `master` — ver [`BACKLOG.md`](BACKLOG.md) para
 
 ---
 
-Proyecto de fans sin fines comerciales. Pokémon y sus personajes son marcas de Nintendo, Game Freak y The Pokémon Company. Sprites y sonidos: [PokeAPI](https://pokeapi.co).
+Proyecto de fans sin fines comerciales. Pokémon y sus personajes son marcas de Nintendo, Game Freak y The Pokémon Company. Sprites y gritos: [PokeAPI](https://pokeapi.co). La música y los personajes pertenecen a sus respectivos dueños.
