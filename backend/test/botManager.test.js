@@ -8,17 +8,14 @@ const { poolMock } = vi.hoisted(() => ({
   poolMock: { query: vi.fn(), connect: vi.fn() },
 }));
 vi.mock('../db/pool.js', () => ({ pool: poolMock }));
-vi.mock('../db/teamSelections.js', () => ({
-  selectStarter: vi.fn(async () => ({ id: 1 })),
-  selectRoster: vi.fn(async () => [{ id: 2 }]),
-}));
 vi.mock('../repositories/duelRepository.js', () => ({
   getPlayerRoster: vi.fn(),
   activateLead: vi.fn(),
 }));
 
 import { autoSelectBotTeam } from '../ws/botManager.js';
-import { selectStarter, selectRoster } from '../db/teamSelections.js';
+import { readFileSync } from 'node:fs';
+import { BOT_TRAINERS, botNickname, pickTrainer, teamForNickname } from '../ws/botTrainers.js';
 
 const ROOM_ID = 5;
 const BOT_ID = 88;
@@ -38,31 +35,38 @@ describe('autoSelectBotTeam', () => {
     expect(guardSql).toContain('team_selections');
     expect(guardArgs).toEqual([ROOM_ID, BOT_ID]);
     expect(poolMock.query).toHaveBeenCalledTimes(1);
-    expect(selectStarter).not.toHaveBeenCalled();
-    expect(selectRoster).not.toHaveBeenCalled();
   });
 
-  it('picks a random starter + roster and marks the bot ready when it has no team yet', async () => {
+  it("stores the trainer's own team without a starter and marks the bot ready", async () => {
     poolMock.query
       .mockResolvedValueOnce({ rows: [] }) // guard: no existing team
-      .mockResolvedValueOnce({ rows: [] }) // taken starters in the room
-      .mockResolvedValueOnce({ rows: [{ id: 1 }, { id: 4 }, { id: 7 }] }) // starter-eligible pokemon
-      .mockResolvedValueOnce({
-        rows: [{ id: 2 }, { id: 3 }, { id: 5 }, { id: 6 }, { id: 8 }, { id: 9 }],
-      }) // roster pool
-      .mockResolvedValueOnce({ rows: [] }); // UPDATE room_players ... ready = TRUE
+      .mockResolvedValueOnce({ rows: [{ nickname: '🤖 Brock' }] })
+      .mockResolvedValue({ rows: [] });
 
     await autoSelectBotTeam(ROOM_ID, BOT_ID);
 
-    expect(selectStarter).toHaveBeenCalledTimes(1);
-    expect(selectStarter).toHaveBeenCalledWith(ROOM_ID, BOT_ID, expect.any(Number));
-    expect(selectRoster).toHaveBeenCalledTimes(1);
-    const [, , roster] = selectRoster.mock.calls[0];
-    expect(roster).toHaveLength(5);
+    const [insertSql, insertArgs] = poolMock.query.mock.calls[2];
+    expect(insertSql).toContain('INSERT INTO team_selections');
+    expect(insertArgs).toEqual([ROOM_ID, BOT_ID, BOT_TRAINERS.Brock]);
+    expect(poolMock.query.mock.calls[3][0]).toMatch(/UPDATE room_players SET ready = TRUE/);
+  });
+});
 
-    const readySql = poolMock.query.mock.calls
-      .map((c) => c[0])
-      .find((sql) => sql.includes('UPDATE room_players') && sql.includes('ready = TRUE'));
-    expect(readySql).toBeTruthy();
+describe('bot trainers', () => {
+  const { starters, catalog } = JSON.parse(readFileSync(new URL('../../seed-data.json', import.meta.url), 'utf8'));
+  const names = new Set([...starters, ...catalog].map((p) => p.name));
+
+  it.each(Object.entries(BOT_TRAINERS))('%s has six different pokemon from the catalog', (_, team) => {
+    expect(new Set(team).size).toBe(6);
+    expect(team.filter((name) => !names.has(name))).toEqual([]);
+  });
+
+  it('never picks a trainer already in the room', () => {
+    const all = Object.keys(BOT_TRAINERS);
+    expect(pickTrainer(all.filter((t) => t !== 'Misty').map(botNickname))).toBe('Misty');
+  });
+
+  it('gives a team even to a bot with an unknown name', () => {
+    expect(teamForNickname('🤖 Serena352')).toHaveLength(6);
   });
 });

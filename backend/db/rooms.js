@@ -525,10 +525,16 @@ export async function getRoomState(roomId) {
   if (!room) return undefined;
 
   const { rows: players } = await pool.query(
-    `SELECT player_id, nickname, ready, connected
-     FROM room_players
-     WHERE room_id = $1
-     ORDER BY joined_at`,
+    `SELECT rp.player_id, rp.nickname, rp.ready, rp.connected, bot.team
+     FROM room_players rp
+     LEFT JOIN LATERAL (
+       SELECT array_agg(ts.pokemon_id ORDER BY ts.slot) AS team
+       FROM team_selections ts
+       JOIN players p ON p.id = ts.player_id AND p.is_bot
+       WHERE ts.room_id = rp.room_id AND ts.player_id = rp.player_id
+     ) bot ON TRUE
+     WHERE rp.room_id = $1
+     ORDER BY rp.joined_at`,
     [roomId],
   );
   const { rows: starters } = await pool.query(
@@ -546,6 +552,8 @@ export async function getRoomState(roomId) {
       nickname: p.nickname,
       ready: p.ready,
       connected: p.connected,
+      // Bots only: a human's team stays hidden from rivals until the duel.
+      ...(p.team && { team: p.team }),
     })),
     startersTaken: starters.map((s) => s.pokemon_id),
   };

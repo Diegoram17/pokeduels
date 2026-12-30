@@ -1,14 +1,13 @@
 import { pool } from '../db/pool.js';
-import { selectStarter, selectRoster } from '../db/teamSelections.js';
+import { botNickname, pickTrainer, teamForNickname } from './botTrainers.js';
 import { getPlayerRoster, activateLead } from '../repositories/duelRepository.js';
 
 /**
  * Bot manager: handles creation, removal, and AI decisions for bot players.
  * Bots are real players in the DB with is_bot=TRUE, controlled by the server.
- * They make random decisions for team selection and duel actions.
+ * Each one plays as a known trainer with that trainer's team (botTrainers.js)
+ * and picks its duel actions at random.
  */
-
-const BOT_NAMES = ['Ash', 'Misty', 'Brock', 'Gary', 'Dawn', 'May', 'Iris', 'Clemont', 'Serena', 'Lillie'];
 
 /**
  * Creates a bot player in a room. The bot is a real player row with is_bot=TRUE.
@@ -28,12 +27,12 @@ export async function createBot(roomId, creatorPlayerId) {
     if (!room) throw new Error('Room not found');
     if (room.status !== 'waiting') throw new Error('Room is not waiting');
 
-    // Count current players
-    const { rows: countRows } = await client.query(
-      'SELECT COUNT(*)::int AS n FROM room_players WHERE room_id = $1',
+    // Seats taken
+    const { rows: seats } = await client.query(
+      'SELECT nickname FROM room_players WHERE room_id = $1',
       [roomId]
     );
-    if (countRows[0].n >= room.max_players) {
+    if (seats.length >= room.max_players) {
       throw new Error('Room is full');
     }
 
@@ -45,8 +44,7 @@ export async function createBot(roomId, creatorPlayerId) {
     if (!creatorRows[0]) throw new Error('Only room members can create bots');
 
     // Create bot player
-    const botName = '🤖 ' + BOT_NAMES[Math.floor(Math.random() * BOT_NAMES.length)] + 
-                    Math.floor(Math.random() * 1000);
+    const botName = botNickname(pickTrainer(seats.map((seat) => seat.nickname)));
     const { rows: botRows } = await client.query(
       `INSERT INTO players (nickname, is_bot) VALUES ($1, TRUE) 
        RETURNING id, nickname`,
@@ -63,7 +61,7 @@ export async function createBot(roomId, creatorPlayerId) {
 
     await client.query('COMMIT');
 
-    // Auto-select team for bot (random starter + random roster)
+    // Auto-select team for bot (the trainer's own six pokemon)
     await autoSelectBotTeam(roomId, bot.id);
 
     return { id: bot.id, nickname: bot.nickname };
@@ -132,52 +130,28 @@ export async function removeBot(roomId, botId, requesterPlayerId) {
 }
 
 /**
- * Automatically selects a random team for a bot: 1 starter + 5 roster pokemon,
- * then marks the bot ready. Idempotent: a no-op when the bot already has a
- * team in the room, so advanceTournamentOrRematch can safely re-seed bot seats
- * after a match wipe without risking a double-insert (23505).
+ * Gives a bot the team of the trainer it plays as and marks it ready. The team
+ * is stored without a starter: bots are exempt from that rule, so they never
+ * take one of the room's exclusive starters from a human. Idempotent: a no-op
+ * when the bot already has a team, so advanceTournamentOrRematch can safely
+ * re-seed bot seats after a match wipe.
  */
 export async function autoSelectBotTeam(roomId, botId) {
   const { rows: existing } = await pool.query(
     'SELECT 1 FROM team_selections WHERE room_id = $1 AND player_id = $2 LIMIT 1',
     [roomId, botId]
   );
-  if (existing.length > 0) return; // Bot already has a team — nothing to seed.
+  if (existing.length > 0) return;
 
-  // Get available pokemon (not already taken as starters in this room)
-  const { rows: takenStarters } = await pool.query(
-    'SELECT pokemon_id FROM team_selections WHERE room_id = $1 AND is_starter = TRUE',
-    [roomId]
-  );
-  const takenStarterIds = new Set(takenStarters.map(r => r.pokemon_id));
-
-  // Get all starter-eligible pokemon
-  const { rows: allStarters } = await pool.query(
-    'SELECT id FROM pokemons WHERE is_starter = TRUE'
-  );
-  const availableStarters = allStarters.filter(p => !takenStarterIds.has(p.id));
-  
-  if (availableStarters.length === 0) return; // No starters available
-
-  // Pick random starter
-  const starter = availableStarters[Math.floor(Math.random() * availableStarters.length)];
-  await selectStarter(roomId, botId, starter.id);
-
-  // Get all pokemon for roster (excluding the starter we just picked)
-  const { rows: allPokemon } = await pool.query(
-    'SELECT id FROM pokemons WHERE id != $1',
-    [starter.id]
+  const { rows } = await pool.query('SELECT nickname FROM players WHERE id = $1', [botId]);
+  await pool.query(
+    `INSERT INTO team_selections (room_id, player_id, pokemon_id, is_starter, slot)
+     SELECT $1, $2, p.id, FALSE, t.slot
+     FROM unnest($3::text[]) WITH ORDINALITY AS t(name, slot)
+     JOIN pokemons p ON p.name = t.name`,
+    [roomId, botId, teamForNickname(rows[0]?.nickname)]
   );
 
-  // Pick 5 random pokemon for roster
-  const shuffled = allPokemon.sort(() => 0.5 - Math.random());
-  const roster = shuffled.slice(0, 5).map(p => p.id);
-
-  if (roster.length === 5) {
-    await selectRoster(roomId, botId, roster);
-  }
-
-  // Mark bot as ready
   await pool.query(
     'UPDATE room_players SET ready = TRUE WHERE room_id = $1 AND player_id = $2',
     [roomId, botId]

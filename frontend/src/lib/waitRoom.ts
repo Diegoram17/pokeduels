@@ -15,6 +15,8 @@ export interface PlayerEntry {
   isBot: boolean
   ready: boolean
   playerId?: string
+  /** Pokemon ids, known for bots only. */
+  team?: number[]
 }
 
 export function slotLabel(slot: TournamentSlot): string {
@@ -31,6 +33,7 @@ export function buildPlayerList(room: RoomState): PlayerEntry[] {
     isBot: player.nickname.startsWith('🤖'),
     ready: player.ready,
     playerId: player.playerId,
+    team: player.team,
   }))
 }
 

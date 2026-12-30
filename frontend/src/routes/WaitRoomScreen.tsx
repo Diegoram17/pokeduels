@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
 import { useMockState } from '../state/useMockState'
 import Modal from '../components/Modal'
+import { trainerPortrait } from '../lib/trainers'
 import ScreenTopbar from '../components/ScreenTopbar'
 import LeaveRoomButton from '../components/LeaveRoomButton'
 import ErrorBanner from '../components/ErrorBanner'
@@ -33,12 +34,9 @@ function SlotLabel({ slot }: { slot: DuelSlot }) {
   )
 }
 
-/** The six sprites the player drafted, shown on their own seat. */
-function OwnTeam() {
-  const [state] = useMockState()
+/** The sprites of a team, shown on its trainer's seat. */
+function TeamStrip({ ids }: { ids: number[] }) {
   const [catalog, setCatalog] = useState<Pokemon[] | null>(getCachedCatalog)
-  const { starterId, rosterIds } = state.teamSelection
-  const ids = [starterId, ...rosterIds].filter((id): id is number => id != null)
 
   // After a reload the catalog cache is cold; the strip is a nicety, so a
   // failed fetch just leaves it out.
@@ -50,7 +48,7 @@ function OwnTeam() {
   const team = ids.map((id) => pokemonById(catalog, id)).filter((p): p is Pokemon => p != null)
   if (team.length === 0) return null
   return (
-    <div className="own-team">
+    <div className="team-strip">
       {team.map((pokemon) => (
         <Sprite key={pokemon.id} url={pokemon.sprite_url} alt={pokemon.name} />
       ))}
@@ -62,7 +60,7 @@ function PlayerRow({
   name,
   isBot,
   ready,
-  isSelf = false,
+  team = [],
   playerId,
   roomCode,
   onBotRemoved,
@@ -70,7 +68,7 @@ function PlayerRow({
   name: string
   isBot: boolean
   ready: boolean
-  isSelf?: boolean
+  team?: number[]
   playerId?: string
   roomCode?: string
   onBotRemoved?: () => void
@@ -94,12 +92,17 @@ function PlayerRow({
 
   // The backend marks bots with an emoji prefix; the icon already says it.
   const displayName = isBot ? name.replace(/^🤖\s*/u, '') : name
+  const portrait = trainerPortrait(displayName, isBot)
 
   return (
     <div className={`player-row${ready ? ' player-row--ready' : ' player-row--pending'}`}>
-      <span className="player-row__avatar">
-        <Icon name={isBot ? 'smart_toy' : 'person'} fill />
-      </span>
+      {portrait ? (
+        <img className="player-row__portrait" src={portrait} alt="" />
+      ) : (
+        <span className="player-row__avatar">
+          <Icon name={isBot ? 'smart_toy' : 'person'} fill />
+        </span>
+      )}
       <div className="info">
         <div className="name" style={{ '--len': displayName.length } as CSSProperties}>
           {displayName}
@@ -114,7 +117,7 @@ function PlayerRow({
           </p>
         )}
       </div>
-      {isSelf && <OwnTeam />}
+      <TeamStrip ids={team} />
       {isBot && roomCode && playerId && (
         <button
           type="button"
@@ -146,6 +149,10 @@ function PlayerList({
   /** Control rendered inside the first free seat. */
   emptyAction?: ReactNode
 }) {
+  const [{ teamSelection }] = useMockState()
+  const ownTeam = [teamSelection.starterId, ...teamSelection.rosterIds].filter(
+    (id): id is number => id != null,
+  )
   return (
     <div className={`player-list player-list--${maxPlayers}`} data-testid="player-list">
       {players.map((entry) => (
@@ -154,7 +161,7 @@ function PlayerList({
           name={entry.name}
           isBot={entry.isBot}
           ready={entry.ready}
-          isSelf={selfId != null && entry.playerId === selfId}
+          team={selfId != null && entry.playerId === selfId ? ownTeam : entry.team}
           playerId={entry.playerId}
           roomCode={roomCode}
           onBotRemoved={onBotRemoved}

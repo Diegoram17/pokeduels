@@ -359,6 +359,8 @@ describe.skipIf(!hasDatabase)('rooms API (requires DATABASE_URL)', () => {
       expect(creatorState.ready).toBe(true);
       expect(creatorState.connected).toBe(true);
       expect(state.startersTaken).toEqual([pokemons[0].id]);
+      // A human's team is never broadcast to the room.
+      expect(creatorState).not.toHaveProperty('team');
     });
   });
 

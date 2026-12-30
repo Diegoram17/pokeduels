@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import pg from 'pg';
 import { ensureSchemaAndSeed } from './helpers.js';
+import { getRoomState } from '../db/rooms.js';
 import { createBot } from '../ws/botManager.js';
 import { createDuelContext } from '../ws/duelContext.js';
 import { bootstrapBracketIfReady } from '../ws/duelBootstrap.js';
@@ -43,6 +44,21 @@ describe.skipIf(!process.env.DATABASE_URL)('bot vs bot bracket duels (requires D
     for (let i = 0; i < 3; i += 1) await createBot(roomId, human);
     return { roomId, human };
   }
+
+  it('seats three different trainers with six pokemon each, leaving every starter free', async () => {
+    const { roomId } = await roomWithThreeBots();
+    const { rows } = await pool.query(
+      `SELECT rp.nickname, rp.ready, COUNT(ts.id)::int AS team, BOOL_OR(ts.is_starter) AS starter
+       FROM room_players rp JOIN team_selections ts USING (room_id, player_id)
+       WHERE rp.room_id = $1 GROUP BY 1, 2`,
+      [roomId],
+    );
+    expect(rows).toHaveLength(3);
+    for (const bot of rows) expect(bot).toMatchObject({ ready: true, team: 6, starter: false });
+
+    const seats = (await getRoomState(roomId)).players;
+    expect(seats.filter((seat) => seat.team?.length === 6)).toHaveLength(3);
+  });
 
   it('opens a single bracket when several players ready at once', async () => {
     const io = { to: () => ({ emit() {} }) };

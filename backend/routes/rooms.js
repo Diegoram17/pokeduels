@@ -61,7 +61,7 @@ export function createRoomsRouter() {
   );
 
   // POST /api/rooms/:code/bots — create a bot in the room (authenticated).
-  // Only room members can create bots. The bot auto-selects a random team.
+  // Only room members can create bots. The bot plays as a known trainer, with that trainer's team.
   router.post(
     '/:code/bots',
     requireAuth,

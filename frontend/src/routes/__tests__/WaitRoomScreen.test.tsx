@@ -14,6 +14,7 @@ import { MockStateProvider } from '../../state/MockStateProvider'
 import { useMockState } from '../../state/useMockState'
 import type { MockStateActions } from '../../state/useMockState'
 import WaitRoomScreen from '../WaitRoomScreen'
+import * as catalog from '../../lib/catalog'
 import { createBot } from '../../lib/api'
 
 vi.mock('../../lib/api', async (importOriginal) => {
@@ -179,6 +180,38 @@ describe('BotManager', () => {
       ]),
     )
     expect(screen.queryByRole('button', { name: /agregar bot/i })).not.toBeInTheDocument()
+  })
+})
+
+describe('WaitRoomScreen — bot teams', () => {
+  it("shows the bot's pokemon on its seat and none on another human's", async () => {
+    vi.spyOn(catalog, 'getCachedCatalog').mockReturnValue(
+      ['Onix', 'Geodude'].map((name, index) => ({
+        id: index + 1,
+        name,
+        type: 'rock',
+        sprite_url: `${name}.png`,
+      })) as unknown as catalog.Pokemon[],
+    )
+    renderWaitRoom((actions) => {
+      actions.setNickname('Ash')
+      actions.receiveRoomShell({ code: 'AB12', maxPlayers: 4, status: 'waiting' })
+      actions.receiveRoomState({
+        code: 'AB12',
+        maxPlayers: 4,
+        status: 'waiting',
+        players: [
+          { playerId: 'p2', nickname: 'Rival', ready: true, connected: true },
+          { playerId: 'b1', nickname: '🤖 Brock', ready: true, connected: true, team: [1, 2] },
+        ],
+      })
+    })
+
+    const seat = (name: string) => screen.getByText(name).closest<HTMLElement>('.player-row')!
+    expect(within(seat('Brock')).getByRole('img', { name: 'Onix' })).toBeInTheDocument()
+    expect(within(seat('Brock')).getByRole('img', { name: 'Geodude' })).toBeInTheDocument()
+    expect(within(seat('Rival')).queryByRole('img', { name: /Onix|Geodude/ })).toBeNull()
+    vi.restoreAllMocks()
   })
 })
 

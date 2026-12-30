@@ -22,6 +22,8 @@ export interface RoomPlayer {
   nickname: string
   ready: boolean
   connected: boolean
+  /** Pokemon ids of a bot's team; absent for humans. */
+  team?: number[]
 }
 
 export interface RoomState {
