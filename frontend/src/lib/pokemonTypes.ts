@@ -51,3 +51,29 @@ export const STRONG_AGAINST: Record<string, string[]> = {
 export function weakTo(type: string): string[] {
   return Object.keys(STRONG_AGAINST).filter((attacker) => STRONG_AGAINST[attacker].includes(type))
 }
+
+export type ImpactShape = 'hit' | 'flame' | 'bubble' | 'bolt' | 'leaf' | 'shard' | 'ring'
+
+const IMPACT_SHAPES: Record<string, ImpactShape> = {
+  fire: 'flame',
+  dragon: 'flame',
+  water: 'bubble',
+  poison: 'bubble',
+  electric: 'bolt',
+  grass: 'leaf',
+  bug: 'leaf',
+  flying: 'leaf',
+  ice: 'shard',
+  rock: 'shard',
+  ground: 'shard',
+  steel: 'shard',
+  psychic: 'ring',
+  ghost: 'ring',
+  dark: 'ring',
+  fairy: 'ring',
+}
+
+/** Particle shape of an attack's impact; plain hits (normal, fighting, basic) share one. */
+export function impactShape(type: string | null): ImpactShape {
+  return (type && IMPACT_SHAPES[type]) || 'hit'
+}

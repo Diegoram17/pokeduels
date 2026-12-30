@@ -4,7 +4,7 @@ import opening from '../assets/music/opening.mp3'
 import selection from '../assets/music/selection.mp3'
 import victory from '../assets/music/victory.mp3'
 import type { DuelState } from '../state/schema'
-import { useMuted } from './sound'
+import { audioContext, useMuted } from './sound'
 
 // Looping background music, one track per stage of the game. It shares the
 // mute switch with the cries.
@@ -44,7 +44,8 @@ export function trackFor(
   playerId: string | null,
 ): Track | null {
   const won = duel?.phase === 'finished' && duel.winnerId != null && duel.winnerId === playerId
-  if (pathname === '/duel' && won) return 'victory'
+  // A 1v1 sends its players straight to the wait room, where the result is shown.
+  if (won && (pathname === '/duel' || pathname === '/wait-room')) return 'victory'
   return ROUTE_TRACKS[pathname] ?? null
 }
 
@@ -54,14 +55,8 @@ interface Voice {
   gain: GainNode
 }
 
-let context: AudioContext | null = null
 let playing: Voice | null = null
 let introPending = true
-
-function getContext(): AudioContext | null {
-  if (!context && typeof AudioContext !== 'undefined') context = new AudioContext()
-  return context
-}
 
 async function load(ctx: AudioContext, url: string): Promise<AudioBuffer> {
   const response = await fetch(url)
@@ -114,7 +109,7 @@ export function useBackgroundMusic(track: Track | null): void {
   // Nothing is downloaded while muted.
   useEffect(() => {
     if (muted || playing?.track === track) return
-    const ctx = getContext()
+    const ctx = audioContext()
     if (!ctx) return
     if (!track) {
       fadeOut(ctx)
@@ -143,8 +138,9 @@ export function useBackgroundMusic(track: Track | null): void {
 
   // Suspending the context keeps the position, so the music resumes where it was.
   useEffect(() => {
+    const context = audioContext()
+    if (!context) return
     const sync = () => {
-      if (!context) return
       if (muted || document.hidden) context.suspend().catch(() => {})
       // Autoplay is blocked until the player interacts: the listeners below retry.
       else if (context.state !== 'running') context.resume().catch(() => {})

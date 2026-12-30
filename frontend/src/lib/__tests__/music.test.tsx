@@ -38,6 +38,14 @@ describe('trackFor', () => {
     expect(trackFor('/duel', finished, '20')).toBe('battle')
   })
 
+  it('keeps celebrating a won 1v1 in the wait room, until the duel is cleared', () => {
+    const finished = duel({ phase: 'finished', winnerId: '10' })
+    expect(trackFor('/wait-room', finished, '10')).toBe('victory')
+    expect(trackFor('/wait-room', finished, '20')).toBe('selection')
+    expect(trackFor('/wait-room', null, '10')).toBe('selection')
+    expect(trackFor('/lobby', finished, '10')).toBe('selection')
+  })
+
   it('keeps the battle theme while the duel is running', () => {
     expect(trackFor('/duel', duel(), '10')).toBe('battle')
   })

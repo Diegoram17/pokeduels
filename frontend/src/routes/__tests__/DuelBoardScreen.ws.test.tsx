@@ -6,7 +6,7 @@
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import type { ReactNode } from 'react'
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, act, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Routes, Route } from 'react-router-dom'
 import { MockStateProvider } from '../../state/MockStateProvider'
 import { useMockState } from '../../state/useMockState'
@@ -304,13 +304,14 @@ describe('DuelBoardScreen — post-round KO (opponent switching)', () => {
   // Rival active KO'd + rival has a live bench -> phase derives to
   // awaiting_switch. The HUMAN still has a live active, so they are NOT forced
   // onto /swap: a keep-or-change modal appears instead.
-  function fireOpponentKoSnapshot() {
+  function fireOpponentKoSnapshot(turnEvents?: unknown[]) {
     act(() => {
       fakeSocket._fire('duel:turn_resolved', {
         duelId: 42,
         turnNumber: 2,
         winnerId: null,
         endReason: null,
+        turnEvents,
         pokemonStates: [
           { duelId: 42, ownerId: 10, pokemonId: 25, type: 'electric', currentHp: 60, ppMove1: 3, ppMove2: 4, ppMove3: 4, isActive: true, fainted: false },
           { duelId: 42, ownerId: 11, pokemonId: 23, type: 'flying', currentHp: 0, ppMove1: 4, ppMove2: 4, ppMove3: 4, isActive: false, fainted: true },
@@ -334,6 +335,24 @@ describe('DuelBoardScreen — post-round KO (opponent switching)', () => {
     })
     expect(screen.queryByTestId('post-round-switch')).not.toBeInTheDocument()
     expect(screen.queryByText('SWAP-LANDED')).not.toBeInTheDocument()
+  })
+
+  it('shows the blow and the KO before raising the modal', () => {
+    renderBoard(2)
+    startRound1()
+    fireOpponentKoSnapshot([
+      { type: 'resolved', playerId: 10, moveIndex: 1, damage: 50, effectiveness: 2, fainted: true },
+    ])
+
+    expect(screen.queryByTestId('post-round-switch')).not.toBeInTheDocument()
+    expect(screen.getByTestId('impact')).toHaveClass('impact--bolt', 'impact--super')
+    const [human, rival] = document.querySelectorAll('.sprite-wrap img')
+    fireEvent.animationEnd(human)
+    expect(rival).toHaveClass('pd-faint')
+    fireEvent.animationEnd(rival)
+
+    expect(screen.getByTestId('post-round-switch')).toBeInTheDocument()
+    expect(screen.getByTestId('rival-choosing')).toBeInTheDocument()
   })
 
   it('keeps a rival placeholder (not a blank arena) while the opponent picks a replacement, then restores it', () => {

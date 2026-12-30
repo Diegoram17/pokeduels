@@ -10,7 +10,7 @@ import { humanActivePokemon, rivalActivePokemon, computePostDuelRoute } from '..
 import Icon from '../components/Icon'
 import Sprite from '../components/Sprite'
 import TurnTimer from '../components/TurnTimer'
-import { typeLabel } from '../lib/pokemonTypes'
+import { impactShape, typeLabel } from '../lib/pokemonTypes'
 import { rejectionLabel } from '../lib/rejections'
 import { playCry } from '../lib/sound'
 import { secondsLeft, startClock, type TurnClock } from '../lib/turnClock'
@@ -151,6 +151,25 @@ function battleMessage(
     .join(' ')
   if (round) return round
   return active ? `¿Qué hará ${active.name}?` : null
+}
+
+/** Particles over the defender, shaped and coloured by the attack's type. */
+function Impact({ strikes, side }: { strikes: Strike[]; side: Strike['target'] }) {
+  return strikes
+    .filter((strike) => strike.target === side)
+    .map((strike) => (
+      <span
+        key={strike.key}
+        className={`impact impact--${impactShape(strike.type)}${strike.effectiveness > 1 ? ' impact--super' : ''}`}
+        data-type={strike.type ?? undefined}
+        data-testid="impact"
+        aria-hidden="true"
+      >
+        {Array.from({ length: 8 }, (_, i) => (
+          <i key={i} />
+        ))}
+      </span>
+    ))
 }
 
 function DamagePop({ strikes, side }: { strikes: Strike[]; side: Strike['target'] }) {
@@ -428,9 +447,21 @@ function DuelBoardScreen() {
   // auto-fill lead/turn/switch for bot players) — the client never impersonates
   // a bot on the human's socket.
 
+  // Replays each resolved round. Declared before the `!duel` redirect and before
+  // the effects below, which wait for it so a KO is seen before leaving the board.
+  const humanSpriteRef = useRef<HTMLImageElement>(null)
+  const rivalSpriteRef = useRef<HTMLImageElement>(null)
+  const { replaying, strikes, fighters } = useAttackReplay(
+    duel,
+    state.duelPokemonState,
+    state.player.playerId,
+    humanSpriteRef,
+    rivalSpriteRef,
+  )
+
   // KO detection.
   useEffect(() => {
-    if (!duel) return
+    if (!duel || replaying) return
     if (duel.phase === 'finished' || duel.winnerId != null) {
       setShowPostRoundSwitch(false)
       return
@@ -463,7 +494,7 @@ function DuelBoardScreen() {
       }
     }
     rivalFaintedSeenRef.current = rivalFainted
-  }, [duel, state, navigate])
+  }, [duel, state, navigate, replaying])
 
   // QA-round-5: after CONTINUAR, the human stays in combat while the opponent
   // picks a replacement (phase awaiting_switch, no rival active). If the
@@ -493,13 +524,13 @@ function DuelBoardScreen() {
   // once room:final_ranking lands — the handledDuelId guard is only set when a
   // navigation actually happens).
   useEffect(() => {
-    if (!duel || duel.phase !== 'finished') return
+    if (!duel || duel.phase !== 'finished' || replaying) return
     if (handledDuelId.current === duel.duelId) return
     const route = computePostDuelRoute(state)
     if (!route) return
     handledDuelId.current = duel.duelId
     navigate(route.path, { replace: true })
-  }, [duel, state, navigate])
+  }, [duel, state, navigate, replaying])
 
   // Fase 7.1 — post-victory lead prompt (bracket only):
   //  1. on a bracket win, capture the pokemon that was still standing;
@@ -545,18 +576,6 @@ function DuelBoardScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  // Fase 7 (PR8): the attack replay walks the transient attackSequence and
-  // locks the controls while it runs. Declared before the `!duel` redirect —
-  // the hook accepts a null duel (Rules of Hooks).
-  const humanSpriteRef = useRef<HTMLImageElement>(null)
-  const rivalSpriteRef = useRef<HTMLImageElement>(null)
-  const { replaying, strikes } = useAttackReplay(
-    duel,
-    state.player.playerId,
-    humanSpriteRef,
-    rivalSpriteRef,
-  )
-
   // The move sent this turn, so the player sees it registered while the rival
   // decides. It stops applying on the next turn or if the server rejects it.
   const [submitted, setSubmitted] = useState<{
@@ -586,8 +605,8 @@ function DuelBoardScreen() {
     return <Navigate to="/wait-room" replace />
   }
 
-  const humanActive = humanActivePokemon(state)
-  const rivalActive = rivalActivePokemon(state)
+  const humanActive = fighters ? fighters.human : humanActivePokemon(state)
+  const rivalActive = fighters ? fighters.rival : rivalActivePokemon(state)
   // The human won the exchange and is holding position while the opponent
   // picks a replacement — render a placeholder in the rival slot instead of
   // a blank arena.
@@ -612,7 +631,8 @@ function DuelBoardScreen() {
   const openSwap = () => navigate('/swap?mode=voluntary', { state: clockRef.current })
 
   const isTournament = state.tournament != null
-  const showPostDuelChoice = duel.phase === 'finished' && isTournament && state.finalRanking == null
+  const showPostDuelChoice =
+    !replaying && duel.phase === 'finished' && isTournament && state.finalRanking == null
   const humanId = Number(state.player.playerId)
   const myRoster = state.duelPokemonState.filter((p) => p.ownerId === humanId)
   const rivalRoster = state.duelPokemonState.filter((p) => p.ownerId !== humanId)
@@ -661,6 +681,7 @@ function DuelBoardScreen() {
                 <Sprite ref={humanSpriteRef} url={humanActive.backSpriteUrl} alt={humanActive.name} variant="animated" />
               </div>
             )}
+            <Impact strikes={strikes} side="human" />
             <DamagePop strikes={strikes} side="human" />
           </div>
           <div className="arena-spot arena-spot--rival">
@@ -673,8 +694,15 @@ function DuelBoardScreen() {
                 <span className="pd-pokeball" />
               </div>
             ) : null}
+            <Impact strikes={strikes} side="rival" />
             <DamagePop strikes={strikes} side="rival" />
           </div>
+
+          {strikes
+            .filter((strike) => strike.effectiveness > 1)
+            .map((strike) => (
+              <span key={strike.key} className="arena-flash" aria-hidden="true" />
+            ))}
 
           <div className="duel-hud">
             {rivalActive ? (

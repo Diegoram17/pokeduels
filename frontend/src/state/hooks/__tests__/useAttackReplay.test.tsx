@@ -9,7 +9,7 @@ import { describe, it, expect, vi } from 'vitest'
 import { useRef } from 'react'
 import { act, render, fireEvent } from '@testing-library/react'
 import { useAttackReplay } from '../useAttackReplay'
-import type { AttackEvent, DuelState } from '../../schema'
+import type { AttackEvent, DuelPokemonState, DuelState } from '../../schema'
 
 function makeDuel(turnNumber: number, attackSequence: AttackEvent[] | null): DuelState {
   return {
@@ -31,12 +31,42 @@ const twoEvents: AttackEvent[] = [
   { type: 'resolved', playerId: 10, moveIndex: 4, damage: 10, effectiveness: 1, fainted: true },
 ]
 
-function ReplayHarness({ duel, playerId }: { duel: DuelState | null; playerId: string | null }) {
+function mon(ownerId: number, over: Partial<DuelPokemonState> = {}): DuelPokemonState {
+  return {
+    duelId: '42',
+    ownerId,
+    pokemonId: 1,
+    name: 'Mon',
+    type: 'fire',
+    spriteUrl: '',
+    backSpriteUrl: '',
+    currentHp: 100,
+    ppMove1: 4,
+    ppMove2: 4,
+    ppMove3: 4,
+    isActive: true,
+    fainted: false,
+    ...over,
+  }
+}
+const NO_POKEMON: DuelPokemonState[] = []
+
+function ReplayHarness({
+  duel,
+  playerId,
+  pokemon = NO_POKEMON,
+}: {
+  duel: DuelState | null
+  playerId: string | null
+  pokemon?: DuelPokemonState[]
+}) {
   const humanRef = useRef<HTMLImageElement>(null)
   const rivalRef = useRef<HTMLImageElement>(null)
-  const { replaying } = useAttackReplay(duel, playerId, humanRef, rivalRef)
+  const { replaying, strikes, fighters } = useAttackReplay(duel, pokemon, playerId, humanRef, rivalRef)
   return (
-    <div>
+    <div className="duel-arena" data-testid="arena">
+      <output data-testid="fighters">{`${fighters?.human?.name}/${fighters?.rival?.name}`}</output>
+      <output data-testid="strikes">{strikes.map((s) => `${s.target}:${s.type}`).join(',')}</output>
       <img ref={humanRef} data-testid="human-sprite" alt="human" src="back-pikachu" />
       <img ref={rivalRef} data-testid="rival-sprite" alt="rival" src="front-snorlax" />
       <button type="button" disabled={replaying}>
@@ -76,6 +106,11 @@ describe('useAttackReplay', () => {
 
     fireEvent.animationEnd(humanSprite)
 
+    // That blow was a KO: the rival drops before the controls come back.
+    expect(rivalSprite.classList.contains('pd-faint')).toBe(true)
+    expect(moveBtn).toBeDisabled()
+    fireEvent.animationEnd(rivalSprite)
+
     // Sequence complete — classes cleared, controls released.
     expect(humanSprite.classList.contains('pd-lunge--human')).toBe(false)
     expect(rivalSprite.classList.contains('pd-shake')).toBe(false)
@@ -108,6 +143,39 @@ describe('useAttackReplay', () => {
     expect(rivalSprite.classList.contains('pd-lunge--rival')).toBe(false)
     expect(humanSprite.classList.contains('pd-shake')).toBe(false)
     expect(moveBtn).toBeEnabled()
+  })
+
+  it('keeps the fainted pokemon on the field until the round has been replayed', () => {
+    const before = [mon(10, { name: 'Mine' }), mon(11, { name: 'Loser' }), mon(11, { name: 'Next', pokemonId: 2, isActive: false })]
+    const { rerender, getByTestId } = render(
+      <ReplayHarness duel={makeDuel(1, null)} playerId="10" pokemon={before} />,
+    )
+    const ko: AttackEvent[] = [
+      { type: 'resolved', playerId: 10, moveIndex: 1, damage: 50, effectiveness: 2, fainted: true },
+    ]
+    // The snapshot after a KO has already swapped the loser out.
+    const after = [before[0], { ...before[1], isActive: false, fainted: true }, { ...before[2], isActive: true }]
+    rerender(<ReplayHarness duel={makeDuel(2, ko)} playerId="10" pokemon={after} />)
+    expect(getByTestId('fighters')).toHaveTextContent('Mine/Loser')
+    expect(getByTestId('arena')).toHaveClass('pd-quake')
+
+    // A resync arriving meanwhile changes nothing.
+    rerender(<ReplayHarness duel={makeDuel(2, null)} playerId="10" pokemon={[...after]} />)
+    expect(getByTestId('fighters')).toHaveTextContent('Mine/Loser')
+
+    fireEvent.animationEnd(getByTestId('human-sprite'))
+    expect(getByTestId('arena')).not.toHaveClass('pd-quake')
+    fireEvent.animationEnd(getByTestId('rival-sprite'))
+    expect(getByTestId('fighters')).toHaveTextContent('undefined/undefined')
+  })
+
+  it("gives each strike the attacker's type, and none to the basic attack", () => {
+    const pokemon = [mon(10, { type: 'water' }), mon(11, { type: 'grass' })]
+    const { rerender, getByTestId } = render(<ReplayHarness duel={null} playerId="10" />)
+    const events = twoEvents.map((event) => ({ ...event, fainted: false }))
+    rerender(<ReplayHarness duel={makeDuel(2, events)} playerId="10" pokemon={pokemon} />)
+    fireEvent.animationEnd(getByTestId('rival-sprite'))
+    expect(getByTestId('strikes')).toHaveTextContent('human:grass,rival:null')
   })
 
   it('releases the control lock after a hard ceiling even if animationend never fires (QA-round-2 freeze guard)', () => {

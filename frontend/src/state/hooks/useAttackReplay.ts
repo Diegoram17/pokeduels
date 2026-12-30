@@ -1,132 +1,180 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { RefObject } from 'react'
-import type { AttackEvent, DuelState } from '../schema'
+import type { AttackEvent, DuelPokemonState, DuelState } from '../schema'
+import { isBasicAttack } from '../../lib/duelBoard'
+import { fromWireMoveIndex } from '../../lib/moveIndex'
+import { playHit } from '../../lib/sound'
 
-/** A strike being replayed, for damage pop-ups over the defender. */
+/** A strike being replayed: the damage pop-up and impact over the defender. */
 export interface Strike {
   key: string
   target: 'human' | 'rival'
   damage: number
   effectiveness: number
+  /** The attack's type, or null for the typeless basic attack. */
+  type: string | null
+}
+
+/** The two pokemon that fought a round, kept on the field while it replays. */
+export interface Fighters {
+  human: DuelPokemonState | undefined
+  rival: DuelPokemonState | undefined
+}
+
+interface Round {
+  key: string
+  duelId: string
+  sequence: AttackEvent[]
+  humanId: number
+  fighters: Fighters
+}
+
+// Seconds into the lunge at which the blow lands (matches the CSS delays).
+const IMPACT_DELAY = 0.18
+
+// Safety release: the replay advances on `animationend`. If that event never
+// fires (a broken sprite, a detached node), the control lock would stick
+// forever, so it is forced off well past any real round (~2 s).
+const REPLAY_MAX_MS = 8000
+
+const roundKey = (duel: DuelState) => `${duel.duelId}:${duel.turnNumber}`
+
+/**
+ * Who fought the round. The snapshot that reports a KO has already taken the
+ * loser off the field, so that side is found by who fainted since the last one.
+ */
+function fightersOf(
+  pokemon: DuelPokemonState[],
+  before: DuelPokemonState[],
+  humanId: number,
+): Fighters {
+  const alreadyOut = new Set(
+    before.filter((p) => p.fainted).map((p) => `${p.ownerId}:${p.pokemonId}`),
+  )
+  const pick = (mine: boolean) => {
+    const side = pokemon.filter((p) => (p.ownerId === humanId) === mine)
+    return (
+      side.find((p) => p.fainted && !alreadyOut.has(`${p.ownerId}:${p.pokemonId}`)) ??
+      side.find((p) => p.isActive)
+    )
+  }
+  return { human: pick(true), rival: pick(false) }
 }
 
 /**
- * Fase 7 (PR8): CSS-keyframe attack replay over the server-authoritative
- * `attackSequence` (forwarded from `duel:turn_resolved.turnEvents`).
+ * Replays a resolved round over the arena sprites, in server order: the
+ * attacker lunges, the defender shakes and, on a KO, drops. The CSS classes own
+ * the timing and each step advances on `animationend`; `skipped`/`rejected`
+ * events are stepped over.
  *
- * On a NEW turn (`duel.turnNumber` changed) that carries a non-empty sequence,
- * walks the events in server order: each `resolved` event adds
- * `pd-lunge--human`/`pd-lunge--rival` to the ATTACKER's arena sprite and
- * `pd-shake` to the DEFENDER's, then advances on the attacker's `animationend`
- * (the ~3–4 s/turn overlap between the two strikes lives entirely in keyframe
- * timing). `skipped`/`rejected` events are stepped over — that is the wasKO
- * handling: the KO'd side's follow-up strike was already skipped by the
- * engine. Exposes `replaying` so the screen can lock the move grid + swap.
+ * `replaying` is true from the very render that brings the round, so the screen
+ * can lock its controls and hold any navigation until the KO has been seen.
+ * `fighters` is who to draw meanwhile.
  *
- * Resync guard: a fresh mount marks the current turn as already played
- * (`lastPlayedTurn.current = duel.turnNumber`), and replays only when
- * `attackSequence != null AND turnNumber !== lastPlayedTurn.current` — so
- * `duel:state` (mid-duel refresh) and StrictMode double-fire never replay.
- * Under `prefers-reduced-motion` the Phase-5 blanket collapses the keyframes,
- * every `animationend` fires ~immediately and the sequence self-completes
- * (no JS matchMedia).
+ * A round plays once: the one present on mount counts as played, so a refresh
+ * or a trip to the swap screen never repeats it. `prefers-reduced-motion`
+ * collapses the keyframes and the sequence completes at once.
  */
 export function useAttackReplay(
   duel: DuelState | null,
+  pokemon: DuelPokemonState[],
   playerId: string | null,
   humanSpriteRef: RefObject<HTMLImageElement | null>,
   rivalSpriteRef: RefObject<HTMLImageElement | null>,
-): { replaying: boolean; strikes: Strike[] } {
-  const [replaying, setReplaying] = useState(false)
+): { replaying: boolean; strikes: Strike[]; fighters: Fighters | null } {
+  const [seenKey, setSeenKey] = useState(duel ? roundKey(duel) : null)
+  const [lastPokemon, setLastPokemon] = useState(pokemon)
+  const [round, setRound] = useState<Round | null>(null)
   const [strikes, setStrikes] = useState<Strike[]>([])
-  const lastPlayedTurn = useRef(duel?.turnNumber ?? 0)
-  const stepRef = useRef(0)
-  const seqRef = useRef<AttackEvent[] | null>(null)
-  const humanIdRef = useRef(Number(playerId))
 
-  // Safety release: the replay advances on the attacker sprite's `animationend`.
-  // If that event never fires (a broken/empty sprite src, a missing keyframe, a
-  // detached node), the control lock would stick forever and the duel screen
-  // freezes mid-turn. Force the lock off after a hard ceiling well past any real
-  // turn animation (~3-4s) so play always resumes.
-  const REPLAY_MAX_MS = 8000
-  useEffect(() => {
-    if (!replaying) return
-    const id = setTimeout(() => setReplaying(false), REPLAY_MAX_MS)
-    return () => clearTimeout(id)
-  }, [replaying])
-
-  // Resync guard (mount-scoped): a fresh mount must not replay the current
-  // turn's events — they already played before the remount (mid-duel refresh).
-  useEffect(() => {
-    lastPlayedTurn.current = duel?.turnNumber ?? 0
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
-
-  const playStep = useCallback(() => {
-    const sequence = seqRef.current
-    const humanEl = humanSpriteRef.current
-    const rivalEl = rivalSpriteRef.current
-
-    if (!sequence || stepRef.current >= sequence.length) {
-      setReplaying(false)
-      return
-    }
-    const event = sequence[stepRef.current]
-
-    if (event.type === 'resolved') {
-      const strike: Strike = {
-        key: `${lastPlayedTurn.current}-${stepRef.current}`,
-        target: event.playerId === humanIdRef.current ? 'rival' : 'human',
-        damage: Number(event.damage ?? 0),
-        effectiveness: Number(event.effectiveness ?? 1),
-      }
-      setStrikes((shown) => [...shown, strike])
-    }
-
-    // Guard null refs: if a snapshot removed a fainted active mid-sequence,
-    // consume the rest without animating and release the control lock.
-    const attackerEl = event.playerId === humanIdRef.current ? humanEl : rivalEl
-    const defenderEl = event.playerId === humanIdRef.current ? rivalEl : humanEl
-    if (!attackerEl || !defenderEl) {
-      setReplaying(false)
-      return
-    }
-
-    // skipped/rejected events animate nothing — step over them.
-    if (event.type !== 'resolved') {
-      stepRef.current += 1
-      playStep()
-      return
-    }
-
-    const attackerClass =
-      event.playerId === humanIdRef.current ? 'pd-lunge--human' : 'pd-lunge--rival'
-    attackerEl.classList.add(attackerClass)
-    defenderEl.classList.add('pd-shake')
-
-    const finishStep = () => {
-      attackerEl.classList.remove(attackerClass)
-      defenderEl.classList.remove('pd-shake')
-      stepRef.current += 1
-      playStep()
-    }
-    attackerEl.addEventListener('animationend', finishStep, { once: true })
-  }, [humanSpriteRef, rivalSpriteRef])
-
-  // Kick off the replay when a NEW turn arrives carrying a sequence.
-  useEffect(() => {
-    const sequence = duel?.attackSequence ?? null
-    if (!duel || !sequence || sequence.length === 0) return
-    if (duel.turnNumber === lastPlayedTurn.current) return
-    lastPlayedTurn.current = duel.turnNumber
-    seqRef.current = sequence
-    humanIdRef.current = Number(playerId)
-    stepRef.current = 0
-    setReplaying(true)
+  // State derived from the incoming snapshot, adjusted during render so that no
+  // effect ever runs with a finished round that has not been replayed.
+  if (pokemon !== lastPokemon) setLastPokemon(pokemon)
+  const sequence = duel?.attackSequence
+  if (duel && sequence?.length && roundKey(duel) !== seenKey) {
+    const humanId = Number(playerId)
+    setSeenKey(roundKey(duel))
     setStrikes([])
-    playStep()
-  }, [duel, playerId, playStep])
+    setRound({
+      key: roundKey(duel),
+      duelId: duel.duelId,
+      sequence,
+      humanId,
+      fighters: fightersOf(pokemon, lastPokemon, humanId),
+    })
+  }
 
-  return { replaying, strikes }
+  useEffect(() => {
+    if (!round) return
+    const { sequence, humanId, fighters } = round
+    const cleanups: (() => void)[] = []
+    const finish = () => setRound(null)
+
+    /** Adds a class for the length of the element's next animation. */
+    const animate = (el: HTMLElement, className: string, then: () => void) => {
+      el.classList.add(className)
+      el.addEventListener('animationend', then, { once: true })
+      cleanups.push(() => {
+        el.classList.remove(className)
+        el.removeEventListener('animationend', then)
+      })
+    }
+
+    const play = (index: number) => {
+      const event = sequence[index]
+      if (!event) return finish()
+      if (event.type !== 'resolved') return play(index + 1)
+
+      const byHuman = event.playerId === humanId
+      const attackerEl = byHuman ? humanSpriteRef.current : rivalSpriteRef.current
+      const defenderEl = byHuman ? rivalSpriteRef.current : humanSpriteRef.current
+      const attacker = byHuman ? fighters.human : fighters.rival
+      const typed =
+        event.moveIndex != null && !isBasicAttack(fromWireMoveIndex(event.moveIndex))
+      const effectiveness = Number(event.effectiveness ?? 1)
+      const strike: Strike = {
+        key: `${round.key}:${index}`,
+        target: byHuman ? 'rival' : 'human',
+        damage: Number(event.damage ?? 0),
+        effectiveness,
+        type: typed ? (attacker?.type ?? null) : null,
+      }
+      setStrikes((shown) => [...shown.filter((s) => s.key !== strike.key), strike])
+      playHit(effectiveness, IMPACT_DELAY)
+      if (!attackerEl || !defenderEl) return finish()
+
+      const arena = effectiveness > 1 ? defenderEl.closest('.duel-arena') : null
+      arena?.classList.add('pd-quake')
+      defenderEl.classList.add('pd-shake')
+      const settle = () => {
+        arena?.classList.remove('pd-quake')
+        defenderEl.classList.remove('pd-shake')
+      }
+      cleanups.push(settle)
+
+      const lunge = byHuman ? 'pd-lunge--human' : 'pd-lunge--rival'
+      animate(attackerEl, lunge, () => {
+        attackerEl.classList.remove(lunge)
+        settle()
+        const next = () => play(index + 1)
+        if (event.fainted) animate(defenderEl, 'pd-faint', next)
+        else next()
+      })
+    }
+
+    play(0)
+    const timeout = setTimeout(finish, REPLAY_MAX_MS)
+    return () => {
+      clearTimeout(timeout)
+      cleanups.forEach((cleanup) => cleanup())
+    }
+  }, [round, humanSpriteRef, rivalSpriteRef])
+
+  // A tournament can open the next duel mid-replay: the old round is dropped.
+  const live = round != null && round.duelId === duel?.duelId ? round : null
+  return {
+    replaying: live != null,
+    strikes: strikes.filter((s) => s.key.startsWith(`${duel?.duelId}:`)),
+    fighters: live?.fighters ?? null,
+  }
 }

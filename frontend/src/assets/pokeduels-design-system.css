@@ -643,6 +643,61 @@ button.mon-tile:active:not(:disabled){transform:scale(.97)}
 @keyframes pd-lunge-rival{0%,100%{transform:none}18%{transform:translate(8%,-4%)}42%{transform:translate(-42%,18%)}}
 @keyframes pd-shake{0%,100%{transform:none}20%{transform:translateX(-14px)}40%{transform:translateX(11px)}60%{transform:translateX(-8px)}80%{transform:translateX(4px)}}
 
+.pd-faint{animation:pd-faint .6s ease-in both}
+@keyframes pd-faint{25%{transform:translateY(-4%);opacity:1}100%{transform:translateY(75%);opacity:0}}
+.pd-quake{animation:pd-quake .34s linear .16s}
+@keyframes pd-quake{0%,100%{transform:none}20%{transform:translate(-9px,5px)}40%{transform:translate(8px,-5px)}60%{transform:translate(-6px,-3px)}80%{transform:translate(4px,3px)}}
+.arena-flash{position:absolute;inset:0;z-index:1;pointer-events:none;background:#fff;opacity:0;animation:pd-flash .3s ease-out .16s}
+@keyframes pd-flash{0%{opacity:.55}100%{opacity:0}}
+
+/* Impact: eight particles leave the defender in the attack's type colour. Each
+   shape sets its outline (clip-path), size (--s), reach (--r) and spin (--spin). */
+:where(.impact){--t:#fff}
+.impact{--s:9cqmin;--r:27cqmin;--spin:0deg;position:absolute;z-index:2;inset:0;pointer-events:none}
+.impact::before{content:'';position:absolute;left:50%;top:55%;width:30cqmin;height:30cqmin;margin:-15cqmin;border-radius:50%;
+  background:radial-gradient(circle,#fff 0 38%,var(--t) 39%);opacity:0;animation:pd-impact-core .32s var(--pd-out) .16s}
+.impact i{--a:calc(var(--i) * 45deg);position:absolute;left:50%;top:55%;width:var(--s);height:var(--s);margin:calc(var(--s) / -2);opacity:0;
+  background:linear-gradient(color-mix(in srgb,var(--t) 35%,#fff) 0 45%,var(--t) 45.2%);animation:pd-impact-out .62s var(--pd-out) .18s}
+.impact i:nth-child(1){--i:0}
+.impact i:nth-child(2){--i:1}
+.impact i:nth-child(3){--i:2}
+.impact i:nth-child(4){--i:3}
+.impact i:nth-child(5){--i:4}
+.impact i:nth-child(6){--i:5}
+.impact i:nth-child(7){--i:6}
+.impact i:nth-child(8){--i:7}
+.impact i:nth-child(even){--k:.7}
+.impact--super{--s:13cqmin;--r:38cqmin}
+@keyframes pd-impact-core{0%{transform:scale(.2);opacity:1}60%{opacity:.9}100%{transform:scale(1.25);opacity:0}}
+@keyframes pd-impact-out{
+  0%{transform:rotate(var(--a)) translateY(0) scale(.3);opacity:1}
+  65%{opacity:1}
+  100%{transform:rotate(var(--a)) translateY(calc(var(--r) * -1 * var(--k,1))) rotate(var(--spin)) scale(var(--k,1));opacity:0}
+}
+.impact--hit i{clip-path:polygon(50% 0,64% 100%,36% 100%)}
+.impact--bubble i{border-radius:50%}
+.impact--bolt i{clip-path:polygon(58% 0,18% 56%,46% 56%,34% 100%,82% 40%,54% 40%,74% 0)}
+.impact--leaf{--spin:200deg}
+.impact--leaf i{border-radius:0 100% 0 100%}
+.impact--shard{--spin:70deg}
+.impact--shard i{clip-path:polygon(50% 0,100% 42%,68% 100%,12% 78%,0 26%)}
+/* Flames: teardrops licking up from the ground at uneven heights. */
+.impact--flame i{left:calc(50% + (var(--i) - 3.5) * 4cqmin);top:88%;border-radius:0 60% 50% 60%;animation-name:pd-impact-rise;
+  background:radial-gradient(circle at 64% 64%,color-mix(in srgb,var(--t) 25%,#fff3b0) 0 34%,var(--t) 35%)}
+.impact--flame i:nth-child(3n+1){--k:.55;animation-delay:.26s}
+.impact--flame i:nth-child(3n+2){--k:1.15}
+@keyframes pd-impact-rise{
+  0%{transform:translateY(0) scale(.5,.6) rotate(45deg);opacity:1}
+  65%{opacity:1}
+  100%{transform:translateY(calc(var(--r) * -1.15 * var(--k,1))) scale(.8,1.7) rotate(45deg);opacity:0}
+}
+/* Rings expand one after another; three are enough. */
+.impact--ring i{width:38cqmin;height:38cqmin;margin:-19cqmin;border-radius:50%;background:none;border:1.6cqmin solid var(--t);animation-name:pd-impact-ring}
+.impact--ring i:nth-child(2){animation-delay:.27s}
+.impact--ring i:nth-child(3){animation-delay:.36s}
+.impact--ring i:nth-child(n+4){display:none}
+@keyframes pd-impact-ring{0%{transform:scale(.1);opacity:1}60%{opacity:1}100%{transform:scale(1.2);opacity:0}}
+
 /* Lead pick and end of duel take the whole stage. */
 .duel-shell--lead .duel-arena,.duel-shell--done .duel-arena{display:none}
 .duel-shell--lead .duel-command,.duel-shell--done .duel-command{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;justify-content:safe center;gap:var(--pd-space-4);background:none}
