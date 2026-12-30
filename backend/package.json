@@ -9,7 +9,7 @@
     "preseed": "node ../scripts/sync-seed-data.mjs",
     "seed": "node --env-file=.env seed/index.js",
     "start": "node server.js",
-    "dev": "node --watch server.js",
+    "dev": "node --env-file=.env --watch server.js",
     "test": "vitest run",
     "test:watch": "vitest",
     "lint": "oxlint"

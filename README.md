@@ -127,7 +127,7 @@ npm run dev                   # escucha en PORT (default 3000)
 ```bash
 cd frontend
 npm install
-# configurá VITE_API_URL (ej. http://localhost:3000/api) y VITE_WS_URL (ej. http://localhost:3000)
+# configurá VITE_API_URL (ej. http://localhost:3000) y VITE_WS_URL (ej. http://localhost:3000)
 npm run dev
 ```
 

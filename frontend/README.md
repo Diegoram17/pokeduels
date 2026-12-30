@@ -14,7 +14,7 @@ Creá un archivo `.env` (o configuralas en tu shell):
 
 | Variable | Descripción | Ejemplo |
 |---|---|---|
-| `VITE_API_URL` | URL base de la API REST del backend | `http://localhost:3000/api` |
+| `VITE_API_URL` | URL base de la API REST del backend | `http://localhost:3000` |
 | `VITE_WS_URL` | URL del WebSocket del backend | `http://localhost:3000` |
 
 ## Scripts
