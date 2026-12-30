@@ -1,6 +1,7 @@
-import { Routes, Route, Navigate, useNavigate } from 'react-router-dom'
+import { Routes, Route, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import type { ReactNode } from 'react'
 import { useMockState } from './state/useMockState'
+import { trackFor, useBackgroundMusic } from './lib/music'
 import ErrorBanner from './components/ErrorBanner'
 import LoginScreen from './routes/LoginScreen'
 import LobbyScreen from './routes/LobbyScreen'
@@ -24,7 +25,9 @@ function RequireNickname({ children }: { children: ReactNode }) {
 
 function App() {
   const navigate = useNavigate()
+  const { pathname } = useLocation()
   const [state, actions] = useMockState()
+  useBackgroundMusic(trackFor(pathname, state.duel, state.player.playerId))
 
   // F3 (room:aborted recovery, ADR-0008): the backend tore the room down
   // (e.g. restart), possibly while the player was on any screen. Surface a

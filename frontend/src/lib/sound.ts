@@ -5,7 +5,8 @@ import { crySrc, dexIdFromUrl } from './pokemonArt'
 // preference is remembered across sessions.
 
 const MUTED_KEY = 'pd:muted'
-const CRY_VOLUME = 0.25
+// The cry files are recorded about twice as loud as the music: this levels them.
+const CRY_VOLUME = 0.18
 
 const subscribers = new Set<() => void>()
 let current: HTMLAudioElement | null = null
