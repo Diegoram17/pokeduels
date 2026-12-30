@@ -53,8 +53,7 @@ function MoveButton({
   return (
     <button
       type="button"
-      className={`move-btn${basic ? ' move-btn--weak' : ''}${chosen ? ' move-btn--chosen' : ''}`}
-      data-type={basic ? undefined : type}
+      className={`move-btn${chosen ? ' move-btn--chosen' : ''}`}
       disabled={disabled}
       onClick={() => onAttack(index)}
     >
@@ -647,6 +646,8 @@ function DuelBoardScreen() {
   const humanId = Number(state.player.playerId)
   const myRoster = state.duelPokemonState.filter((p) => p.ownerId === humanId)
   const rivalRoster = state.duelPokemonState.filter((p) => p.ownerId !== humanId)
+  const rivalId = rivalRoster[0]?.ownerId
+  const rivalName = state.room?.players?.find((p) => Number(p.playerId) === rivalId)?.nickname
   const message = battleMessage(duel, { humanId, active: humanActive, chosen })
 
   return (
@@ -690,8 +691,9 @@ function DuelBoardScreen() {
         <div className="duel-arena">
           <div className="arena-side arena-side--rival" data-type={rivalActive?.type} />
           <div className="arena-side arena-side--human" data-type={humanActive?.type} />
+          <div className="arena-court" aria-hidden="true" />
 
-          <div className="arena-spot arena-spot--human">
+          <div className="arena-spot arena-spot--human" data-type={humanActive?.type}>
             {humanActive && (
               <div className="sprite-wrap" key={humanActive.pokemonId}>
                 <Sprite ref={humanSpriteRef} url={humanActive.backSpriteUrl} alt={humanActive.name} variant="animated" />
@@ -700,7 +702,7 @@ function DuelBoardScreen() {
             <Impact strikes={strikes} side="human" />
             <DamagePop strikes={strikes} side="human" />
           </div>
-          <div className="arena-spot arena-spot--rival">
+          <div className="arena-spot arena-spot--rival" data-type={rivalActive?.type}>
             {rivalActive ? (
               <div className="sprite-wrap sprite-wrap--rival" key={rivalActive.pokemonId}>
                 <Sprite ref={rivalSpriteRef} url={rivalActive.spriteUrl} alt={rivalActive.name} variant="animated" />
@@ -722,13 +724,13 @@ function DuelBoardScreen() {
 
           <div className="duel-hud">
             {rivalActive ? (
-              <HudCard pokemon={rivalActive} side="rival" team={rivalRoster} />
+              <HudCard pokemon={rivalActive} side="rival" team={rivalRoster} trainer={rivalName} />
             ) : opponentChoosing ? (
               <div className="hud-card hud-card--rival hud-card--waiting" data-testid="rival-choosing">
                 El rival está eligiendo su Pokémon…
               </div>
             ) : null}
-            {humanActive && <HudCard pokemon={humanActive} side="human" team={myRoster} />}
+            {humanActive && <HudCard pokemon={humanActive} side="human" team={myRoster} trainer={state.player.nickname} />}
           </div>
 
           <TurnTimer seconds={timerSeconds} active={awaitingActions && canAct} turnKey={duel.turnNumber} />

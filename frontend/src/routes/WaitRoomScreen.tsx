@@ -12,7 +12,7 @@ import Sprite from '../components/Sprite'
 import BracketTree from '../components/BracketTree'
 import type { DuelSlot, RoomState } from '../state/schema'
 import { deriveDuelSlot } from '../state/store'
-import { buildPlayerList, slotLabel } from '../lib/waitRoom'
+import { displayName, buildPlayerList, slotLabel } from '../lib/waitRoom'
 import { roomMode, roomModeLabel } from '../lib/rooms'
 import { createBot, removeBot, describeApiError } from '../lib/api'
 import { fetchCatalog, getCachedCatalog, pokemonById, type Pokemon } from '../lib/catalog'
@@ -90,9 +90,8 @@ function PlayerRow({
     }
   }
 
-  // The backend marks bots with an emoji prefix; the icon already says it.
-  const displayName = isBot ? name.replace(/^🤖\s*/u, '') : name
-  const portrait = trainerPortrait(displayName, isBot)
+  const shownName = isBot ? displayName(name) : name
+  const portrait = trainerPortrait(shownName, isBot)
 
   return (
     <div className={`player-row${ready ? ' player-row--ready' : ' player-row--pending'}`}>
@@ -104,8 +103,8 @@ function PlayerRow({
         </span>
       )}
       <div className="info">
-        <div className="name" style={{ '--len': displayName.length } as CSSProperties}>
-          {displayName}
+        <div className="name" style={{ '--len': shownName.length } as CSSProperties}>
+          {shownName}
         </div>
         <div className="player-row__state">
           {ready && <Icon name="check_circle" fill />}
@@ -124,7 +123,7 @@ function PlayerRow({
           className="pd-icon-btn player-row__remove"
           onClick={handleRemoveBot}
           disabled={removing}
-          aria-label={`Quitar a ${displayName}`}
+          aria-label={`Quitar a ${shownName}`}
         >
           <Icon name={removing ? 'hourglass_top' : 'close'} />
         </button>

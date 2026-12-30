@@ -551,17 +551,24 @@ button.mon-tile:active:not(:disabled){transform:scale(.97)}
 .duel-shell{display:flex;flex-direction:column;height:100vh;height:100dvh;overflow:hidden}
 .duel-main{flex:1;min-height:0;display:flex;flex-direction:column}
 .duel-arena{position:relative;flex:1;min-height:250px;overflow:hidden;container-type:size}
-/* Each half: a wall and a floor in the type colour, hard horizon. */
-.arena-side{position:absolute;inset:0;transition:background .5s;
-  background:linear-gradient(to bottom,color-mix(in srgb,var(--t) 46%,var(--pd-bg-black)) 0 46%,color-mix(in srgb,var(--t) 80%,var(--pd-bg-black)) 46.2%)}
+/* Each half, in its type colour and with hard cuts only: slanted stands, a
+   barrier on the horizon and a floor that lightens towards the viewer. */
+.arena-side{position:absolute;inset:0;
+  background:linear-gradient(to bottom,transparent 0 41%,color-mix(in srgb,var(--t) 22%,var(--pd-bg-black)) 41.2% 46%,color-mix(in srgb,var(--t) 68%,var(--pd-bg-black)) 46.2% 58%,color-mix(in srgb,var(--t) 77%,var(--pd-bg-black)) 58.2% 76%,color-mix(in srgb,var(--t) 86%,var(--pd-bg-black)) 76.2%),
+    repeating-linear-gradient(112deg,color-mix(in srgb,var(--t) 40%,var(--pd-bg-black)) 0 11cqh,color-mix(in srgb,var(--t) 50%,var(--pd-bg-black)) 11.2cqh 22cqh)}
+/* Court markings, centred where the diagonal crosses the floor. */
+.arena-court{position:absolute;left:50%;top:73%;width:88cqh;height:36cqh;transform:translate(-50%,-50%);border:max(3px,.9cqh) solid rgba(255,255,255,.4);border-radius:50%}
+.arena-court::after{content:'';position:absolute;inset:34%;border:inherit;border-radius:50%}
 .arena-side--human{clip-path:polygon(0 0,57.4% 0,42.4% 100%,0 100%)}
 .arena-side--rival{clip-path:polygon(58% 0,100% 0,100% 100%,43% 100%)}
 .duel-arena{background:#fff}
 .arena-spot{position:absolute;display:flex;align-items:flex-end;justify-content:center}
 .arena-spot--human{z-index:1;left:21%;bottom:5%;width:46cqh;height:58cqh;max-width:44cqw;transform:translateX(-50%)}
-.arena-spot--rival{right:21%;bottom:33%;width:40cqh;height:50cqh;max-width:42cqw;transform:translateX(50%)}
-/* Ground disc under each fighter. */
-.arena-spot::before{content:'';position:absolute;left:-12%;right:-12%;bottom:-6%;height:24%;border-radius:50%;background:rgba(8,11,23,.3)}
+.arena-spot--rival{right:21%;bottom:max(33%,164px);width:40cqh;height:50cqh;max-width:42cqw;transform:translateX(50%)}
+/* Platform under each fighter. */
+:where(.arena-spot){--t:var(--pd-bg-raised-hi)}
+.arena-spot::before{content:'';position:absolute;left:-14%;right:-14%;bottom:-6%;height:25%;border-radius:50%;
+  background:radial-gradient(closest-side,color-mix(in srgb,var(--t) 58%,var(--pd-bg-black)) 0 74%,color-mix(in srgb,var(--t) 72%,#fff) 74.5%);box-shadow:0 1.8cqh 0 color-mix(in srgb,var(--t) 38%,var(--pd-bg-black))}
 .sprite-wrap{position:relative;width:100%;height:100%;animation:pd-enter .45s var(--pd-out)}
 .sprite-wrap img{width:100%;height:100%;object-fit:contain;object-position:bottom}
 .sprite-wrap--empty{display:flex;align-items:flex-end;justify-content:center}
@@ -570,9 +577,16 @@ button.mon-tile:active:not(:disabled){transform:scale(.97)}
 @keyframes pd-wobble{0%,60%,100%{transform:rotate(0)}15%{transform:rotate(-18deg)}35%{transform:rotate(16deg)}}
 
 .duel-hud{position:absolute;inset:0;z-index:2;pointer-events:none}
-.hud-card{position:absolute;width:clamp(180px,28cqw,320px);padding:var(--pd-space-3) var(--pd-space-4);background:var(--pd-bg-black);border-radius:var(--pd-radius-sm);pointer-events:auto}
-.hud-card--rival{left:var(--pd-gutter);top:var(--pd-space-4)}
-.hud-card--human{right:var(--pd-gutter);bottom:var(--pd-space-4)}
+/* Each card shares its fighter's axis (--x): own above the head, rival below the feet. */
+.hud-card{--w:clamp(190px,26cqw,320px);--h:130px;position:absolute;width:var(--w);padding:var(--pd-space-3) var(--pd-space-4);background:var(--pd-bg-black);border-radius:var(--pd-radius-sm);pointer-events:auto}
+.hud-card--human{left:max(var(--pd-gutter),var(--x,21cqw) - var(--w) / 2);top:max(var(--pd-space-3),41cqh - var(--h))}
+.hud-card--rival{right:max(var(--pd-gutter),var(--x,21cqw) - var(--w) / 2);bottom:max(var(--pd-space-3),26cqh - var(--h))}
+.hud-trainer{display:flex;align-items:center;gap:var(--pd-space-2);margin:calc(var(--pd-space-3) * -1) calc(var(--pd-space-4) * -1) var(--pd-space-2);padding-right:var(--pd-space-4);height:30px;border-radius:var(--pd-radius-sm) var(--pd-radius-sm) 0 0;background:linear-gradient(112deg,var(--pd-bg-raised-hi) 0 62%,var(--pd-border-blue-soft) 62.4%);color:#fff}
+.hud-trainer__face{align-self:flex-end;flex:none;width:52px;height:44px;margin-left:6px;overflow:hidden}
+.hud-trainer__face img{display:block;width:100%;height:auto;transform:scale(1.7);transform-origin:50% 0}
+.hud-trainer__name{min-width:0;font-weight:800;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hud-hp{display:flex;align-items:center;gap:var(--pd-space-2);font-size:13px;font-weight:900;font-style:italic;color:var(--pd-yellow)}
+.hud-hp .pd-hp-bar{height:14px;background:var(--pd-bg-raised)}
 .hud-card--waiting{font-weight:700}
 .hud-top{display:flex;align-items:center;justify-content:space-between;gap:var(--pd-space-2);margin-bottom:var(--pd-space-2)}
 .hud-name{min-width:0;font-weight:900;font-style:italic;font-stretch:108%;font-size:19px;line-height:1.1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -594,6 +608,8 @@ button.mon-tile:active:not(:disabled){transform:scale(.97)}
 
 .damage-pop{position:absolute;z-index:3;top:4%;left:50%;display:flex;flex-direction:column;align-items:center;white-space:nowrap;pointer-events:none;
   font-weight:900;font-style:italic;font-stretch:118%;font-size:44px;line-height:1;color:#fff;-webkit-text-stroke:8px var(--pd-bg-black);paint-order:stroke fill;animation:pd-damage 1.5s var(--pd-out) both}
+/* Clear of the card above the head. */
+.arena-spot--human .damage-pop{top:28%}
 .damage-pop small{font-size:20px}
 .damage-pop--super{color:var(--pd-yellow);font-size:58px}
 @keyframes pd-damage{0%{transform:translate(-50%,40%) scale(.4);opacity:0}15%{transform:translate(-50%,0) scale(1.15);opacity:1}30%,70%{transform:translate(-50%,0) scale(1);opacity:1}100%{transform:translate(-50%,-50%);opacity:0}}
@@ -604,11 +620,10 @@ button.mon-tile:active:not(:disabled){transform:scale(.97)}
 .move-grid{grid-column:2;grid-row:1/3;display:grid;grid-template-columns:1fr 1fr;gap:var(--pd-space-2)}
 .swap-btn{grid-column:1;grid-row:2;justify-self:start}
 .move-btn{position:relative;display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:2px var(--pd-space-3);min-height:68px;padding:var(--pd-space-2) var(--pd-space-4);border:0;border-radius:var(--pd-radius-sm);text-align:left;
-  background:linear-gradient(112deg,var(--t) 0 72%,color-mix(in srgb,var(--t) 82%,#fff) 72.2%);color:var(--on-t);transition:transform var(--pd-fast) var(--pd-out),box-shadow var(--pd-fast)}
+  background:linear-gradient(112deg,var(--pd-bg-raised-hi) 0 72%,var(--pd-border-blue-soft) 72.2%);color:#fff;transition:transform var(--pd-fast) var(--pd-out),box-shadow var(--pd-fast)}
 .move-btn:hover:not(:disabled){transform:translateY(-2px)}
 .move-btn:active:not(:disabled){transform:scale(.98)}
 .move-btn:disabled{background:var(--pd-bg-navy);color:var(--pd-text-dim)}
-.move-btn--weak{--t:var(--pd-bg-raised-hi);--on-t:#fff}
 .move-btn--chosen{box-shadow:0 0 0 3px var(--pd-bg-void),0 0 0 6px #fff}
 .move-btn kbd{grid-row:1/3;width:28px;height:28px;display:flex;align-items:center;justify-content:center;border-radius:3px;font:inherit;font-weight:800;font-size:14px;background:rgba(8,11,23,.82);color:#fff}
 @media(hover:none){.move-btn{grid-template-columns:1fr auto}.move-btn kbd{display:none}}
@@ -626,7 +641,11 @@ button.mon-tile:active:not(:disabled){transform:scale(.97)}
   .move-dmg{grid-column:2;grid-row:2;font-size:13px}
   .move-btn kbd{display:none}
   .swap-btn{width:100%}
-  .hud-card{width:min(54cqw,230px);padding:10px 12px}
+  .hud-card{--w:min(50cqw,230px);--h:120px;padding:10px 12px}
+  .hud-card--human{--x:25cqw;top:max(var(--pd-space-2),50cqh - var(--h))}
+  .hud-card--rival{--x:24cqw;bottom:max(var(--pd-space-2),40cqh - var(--h))}
+  .hud-trainer{margin:-10px -12px var(--pd-space-2);height:26px}
+  .arena-court{width:70cqw;height:26cqh}
   .hud-name{font-size:16px}
   .hud-card .pd-badge{font-size:11px;padding:2px 6px}
   .arena-side--human{clip-path:polygon(0 0,67.2% 0,33.2% 100%,0 100%)}

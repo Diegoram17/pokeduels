@@ -47,6 +47,11 @@ describe('HudCard', () => {
     expect(screen.getByTestId('hud-human').classList.contains('hud-card--rival')).toBe(false)
   })
 
+  it('names the trainer without the bot prefix', () => {
+    render(<HudCard pokemon={makePokemon()} side="rival" trainer="🤖 Misty" />)
+    expect(screen.getByText('Misty')).toBeInTheDocument()
+  })
+
   it('draws one ball per team member and reports how many are standing', () => {
     const team = [makePokemon(), makePokemon({ pokemonId: 5, fainted: true }), makePokemon({ pokemonId: 6 })]
     render(<HudCard pokemon={team[0]} side="human" team={team} />)

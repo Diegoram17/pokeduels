@@ -19,6 +19,11 @@ export interface PlayerEntry {
   team?: number[]
 }
 
+/** The backend marks bots with an emoji prefix, which is never shown. */
+export function displayName(nickname: string): string {
+  return nickname.replace(/^🤖\s*/u, '')
+}
+
 export function slotLabel(slot: TournamentSlot): string {
   return SLOT_LABELS[slot]
 }
