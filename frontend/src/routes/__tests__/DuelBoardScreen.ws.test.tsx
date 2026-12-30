@@ -671,6 +671,36 @@ describe('DuelBoardScreen — finish routing (server-driven)', () => {
     expect(screen.getByText('RANKING-LANDED')).toBeInTheDocument()
   })
 
+  it('enters the next bracket duel by itself while waiting, and offers a way out instead of surrender', () => {
+    renderBoard(4)
+    startLeadSelection()
+    act(() => {
+      fakeSocket._fire('tournament:bracket', {
+        roomId: 1,
+        bracket: { semiA: { duelId: 42, playerA: 10, playerB: 11 } },
+      })
+      fakeSocket._fire('duel:finished', { duelId: 42, winnerId: 10, endReason: 'ko' })
+    })
+    expect(screen.queryByRole('button', { name: /rendirse/i })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /salir de la sala/i })).toBeInTheDocument()
+    act(() => screen.getByRole('button', { name: /esperar/i }).click())
+    expect(fakeSocket.emit).not.toHaveBeenCalledWith('duel:join', { duelId: 50 })
+
+    act(() => {
+      fakeSocket._fire('tournament:bracket', {
+        roomId: 1,
+        bracket: {
+          final: { duelId: 50, playerA: 10, playerB: 12 },
+          thirdPlace: { duelId: 51, playerA: 11, playerB: 13 },
+        },
+      })
+      fakeSocket._fire('duel:start', { duelId: 50 })
+      fakeSocket._fire('duel:start', { duelId: 51 })
+    })
+    expect(fakeSocket.emit).toHaveBeenCalledWith('duel:join', { duelId: 50 })
+    expect(fakeSocket.emit).not.toHaveBeenCalledWith('duel:join', { duelId: 51 })
+  })
+
   it('renders the wait/go-now choice after a bracket duel while the room is open, and "IR YA" goes to the ranking screen', () => {
     renderBoard(4)
     startLeadSelection()

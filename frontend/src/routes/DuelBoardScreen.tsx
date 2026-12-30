@@ -5,6 +5,7 @@ import type { AttackEvent, DuelPokemonState, DuelState } from '../state/schema'
 import type { MoveIndex } from '../lib/moveIndex'
 import Modal from '../components/Modal'
 import ScreenTopbar from '../components/ScreenTopbar'
+import LeaveRoomButton from '../components/LeaveRoomButton'
 import { HudCard } from '../components/PokemonCard'
 import { humanActivePokemon, rivalActivePokemon, computePostDuelRoute } from '../lib/duelFlow'
 import Icon from '../components/Icon'
@@ -532,6 +533,16 @@ function DuelBoardScreen() {
     navigate(route.path, { replace: true })
   }, [duel, state, navigate, replaying])
 
+  // Next bracket round: the server has announced this player's next duel while
+  // they were still on the finished one, so enter it.
+  const { pendingDuelId } = state
+  useEffect(() => {
+    if (duel?.phase !== 'finished' || replaying) return
+    if (pendingDuelId == null || pendingDuelId === duel.duelId) return
+    setWaitingForFinal(false)
+    actions.joinDuel(pendingDuelId)
+  }, [duel?.phase, duel?.duelId, pendingDuelId, replaying, actions])
+
   // Fase 7.1 — post-victory lead prompt (bracket only):
   //  1. on a bracket win, capture the pokemon that was still standing;
   //  2. when a *different* duel then enters lead_selection, raise the
@@ -645,7 +656,12 @@ function DuelBoardScreen() {
       }`}
     >
       <ScreenTopbar nickname={state.player.nickname}>
-        <SurrenderButton onClick={() => setShowSurrender(true)} />
+        {/* There is nothing left to surrender once the duel is over. */}
+        {duel.phase === 'finished' ? (
+          <LeaveRoomButton />
+        ) : (
+          <SurrenderButton onClick={() => setShowSurrender(true)} />
+        )}
       </ScreenTopbar>
 
       {showSurrender && (

@@ -79,6 +79,12 @@ function RankingScreen() {
         <Podium entries={entries} />
 
         <div className="rank-foot">
+          {/* Provisional podium: the player's next match may open meanwhile. */}
+          {!state.finalRanking && state.pendingDuelId != null && (
+            <button type="button" className="pd-btn pd-btn--primary pd-btn--lg" onClick={() => navigate('/duel')}>
+              JUGAR MI PRÓXIMO COMBATE
+            </button>
+          )}
           <PlayAgainButton
             onClick={() => {
               actions.resetSession()

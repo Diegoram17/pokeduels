@@ -43,7 +43,7 @@ export function createTurnCycle({ bracketWalkoverTimers, roundState, phaseStore 
   const buffers = new Map();
   let lifecycle = null;
 
-  return {
+  const turnCycle = {
     /**
      * One-shot setter wiring the finish lifecycle into the resolution path
      * (design: two-phase init, step 7 of DuelContext construction). Must be
@@ -158,6 +158,7 @@ export function createTurnCycle({ bracketWalkoverTimers, roundState, phaseStore 
           lifecycle,
           phaseStore,
           roundState,
+          turnCycle,
         });
         return true;
       }
@@ -217,4 +218,5 @@ export function createTurnCycle({ bracketWalkoverTimers, roundState, phaseStore 
       buffers.clear();
     },
   };
+  return turnCycle;
 }

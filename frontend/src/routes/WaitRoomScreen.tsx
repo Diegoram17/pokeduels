@@ -4,6 +4,7 @@ import type { CSSProperties, ReactNode } from 'react'
 import { useMockState } from '../state/useMockState'
 import Modal from '../components/Modal'
 import ScreenTopbar from '../components/ScreenTopbar'
+import LeaveRoomButton from '../components/LeaveRoomButton'
 import ErrorBanner from '../components/ErrorBanner'
 import Icon from '../components/Icon'
 import Sprite from '../components/Sprite'
@@ -206,46 +207,6 @@ function EnterDuelButton() {
     >
       ENTRAR AL COMBATE
     </button>
-  )
-}
-
-function LeaveRoomButton() {
-  const [state, actions] = useMockState()
-  const navigate = useNavigate()
-  const [confirming, setConfirming] = useState(false)
-  const stayRef = useRef<HTMLButtonElement>(null)
-  // Leaving a running tournament forfeits the player's next match server-side.
-  const forfeits = state.room?.maxPlayers === 4 && state.room.status === 'in_progress'
-
-  function leave() {
-    actions.leaveRoomWs()
-    navigate('/lobby')
-  }
-
-  return (
-    <>
-      <button
-        type="button"
-        className="pd-btn pd-btn--ghost"
-        onClick={() => (forfeits ? setConfirming(true) : leave())}
-      >
-        SALIR DE LA SALA
-      </button>
-      {confirming && (
-        <Modal ariaLabel="Abandonar torneo" onClose={() => setConfirming(false)} initialFocusRef={stayRef}>
-          <h2 className="pd-title">¿Abandonar el torneo?</h2>
-          <p className="pd-body">Si sales ahora, pierdes tu próximo combate.</p>
-          <div className="pd-modal__actions">
-            <button type="button" className="pd-btn pd-btn--danger" onClick={leave}>
-              ABANDONAR
-            </button>
-            <button type="button" ref={stayRef} className="pd-btn pd-btn--secondary" onClick={() => setConfirming(false)}>
-              QUEDARME
-            </button>
-          </div>
-        </Modal>
-      )}
-    </>
   )
 }
 
@@ -506,7 +467,6 @@ export {
   PlayerRow,
   BracketTree,
   EnterDuelButton,
-  LeaveRoomButton,
   BotManager,
   PostDuelRematchPanel,
 }

@@ -1,6 +1,7 @@
 import { pool } from '../db/pool.js';
 import { createDuelFromRoom, findPendingBracketDuelForPlayer, finishDuelByWalkover } from '../repositories/duelRepository.js';
 import { autoSelectBotTeam } from './botManager.js';
+import { playBotDuel } from './botDuel.js';
 import { PHASES, EVENTS, transition } from '../engine/stateMachine.js';
 import { ROUND_SUB_STATES } from './duelRoundState.js';
 
@@ -133,8 +134,9 @@ async function armWalkoversForDisconnected(io, roomId, deps) {
  * @param {import('socket.io').Server} io
  * @param {number} roomId
  * @param {number} duelId - the duel that just finished (locates the round)
- * @param {{ bracketWalkoverTimers?: object }} [deps] - injected registry for
- *        the bracket-walkover arm site (b)
+ * @param {{ bracketWalkoverTimers?: object, lifecycle?: object, phaseStore?: object,
+ *           roundState?: object, turnCycle?: object }} [deps] - DuelContext
+ *        collaborators; the turn cycle plays the finals that have no humans
  * @returns {Promise<void>}
  */
 export async function advanceTournamentOrRematch(io, roomId, duelId, deps = {}) {
@@ -231,10 +233,13 @@ export async function advanceTournamentOrRematch(io, roomId, duelId, deps = {}) 
       if (!deps.phaseStore || !deps.roundState) {
         throw new Error('advanceTournamentOrRematch requires deps.phaseStore + deps.roundState (finals init)');
       }
-      deps.phaseStore.set(finalDuel.id, transition(PHASES.PENDING, EVENTS.START));
-      deps.roundState.set(finalDuel.id, ROUND_SUB_STATES.AWAITING_LEAD);
-      deps.phaseStore.set(thirdDuel.id, transition(PHASES.PENDING, EVENTS.START));
-      deps.roundState.set(thirdDuel.id, ROUND_SUB_STATES.AWAITING_LEAD);
+      for (const duel of [finalDuel, thirdDuel]) {
+        // Both semifinals can finish at once and land here twice: never reset a
+        // duel the other call has already opened.
+        if (deps.phaseStore.get(duel.id) != null) continue;
+        deps.phaseStore.set(duel.id, transition(PHASES.PENDING, EVENTS.START));
+        deps.roundState.set(duel.id, ROUND_SUB_STATES.AWAITING_LEAD);
+      }
 
       // Arm site (b): a participant who is already disconnected gets a walkover
       // window over their freshly-created pending duel (the "gap" case).
@@ -249,6 +254,12 @@ export async function advanceTournamentOrRematch(io, roomId, duelId, deps = {}) 
       });
       io.to(`room:${roomId}`).emit('duel:start', { duelId: finalDuel.id });
       io.to(`room:${roomId}`).emit('duel:start', { duelId: thirdDuel.id });
+
+      // Not awaited: a duel without humans plays itself in the background.
+      if (deps.turnCycle) {
+        playBotDuel(io, finalDuel.id, deps);
+        playBotDuel(io, thirdDuel.id, deps);
+      }
       return;
     }
 

@@ -285,6 +285,7 @@ export function registerDuelHandlers(io, socket, ctx) {
         lifecycle,
         phaseStore,
         roundState,
+        turnCycle,
       });
     }),
   );

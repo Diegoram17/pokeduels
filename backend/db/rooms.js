@@ -489,6 +489,28 @@ export async function markPlayerDisconnected(roomId, playerId) {
 }
 
 /**
+ * Atomically takes a room from `waiting` to `in_progress`. Of any number of
+ * concurrent callers exactly one gets `true`: the one that must open the match.
+ */
+export async function claimRoomStart(roomId) {
+  const { rowCount } = await pool.query(
+    "UPDATE rooms SET status = 'in_progress' WHERE id = $1 AND status = 'waiting'",
+    [roomId],
+  );
+  return rowCount > 0;
+}
+
+/** Undoes claimRoomStart when the match could not be created. */
+export async function releaseRoomStart(roomId) {
+  await pool.query(
+    `UPDATE rooms SET status = 'waiting'
+     WHERE id = $1 AND status = 'in_progress'
+       AND NOT EXISTS (SELECT 1 FROM duels WHERE room_id = $1)`,
+    [roomId],
+  );
+}
+
+/**
  * Fetches the full lobby state of a room for the room:state broadcast:
  * room metadata (camelCase keys), seated players with ready/connected flags,
  * and the list of starter pokemon ids already reserved. Returns undefined for

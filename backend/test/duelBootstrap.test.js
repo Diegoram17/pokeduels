@@ -9,12 +9,14 @@ import { createRoundStateStore } from '../ws/duelRoundState.js';
 // singletons (they are in-memory Maps, so a mock would be testing a mock).
 vi.mock('../db/rooms.js', () => ({
   getRoomState: vi.fn(),
+  claimRoomStart: vi.fn(async () => true),
+  releaseRoomStart: vi.fn(),
 }));
 vi.mock('../repositories/duelRepository.js', () => ({
   createDuelFromRoom: vi.fn(),
 }));
 
-import { getRoomState } from '../db/rooms.js';
+import { getRoomState, claimRoomStart, releaseRoomStart } from '../db/rooms.js';
 import { createDuelFromRoom } from '../repositories/duelRepository.js';
 import { bootstrapDuelIfReady, bootstrapBracketIfReady } from '../ws/duelBootstrap.js';
 
@@ -185,6 +187,21 @@ describe('bootstrapBracketIfReady (item #7, PR 3 — 4-player bracket pairing)',
     // Both semifinal duels are announced with a duel:start broadcast.
     const startCalls = emitted.flatMap((e) => e.mock.calls.filter((c) => c[0] === 'duel:start'));
     expect(startCalls).toHaveLength(2);
+  });
+
+  it('does not pair again when another ready already claimed the room', async () => {
+    getRoomState.mockResolvedValue(ready4Room('waiting'));
+    claimRoomStart.mockResolvedValueOnce(false);
+    expect(await bootstrapBracketIfReady(io, 7, makeCtx(), identityShuffle)).toBeUndefined();
+    expect(createDuelFromRoom).not.toHaveBeenCalled();
+    expect(io.to).not.toHaveBeenCalled();
+  });
+
+  it('releases the room when the semifinals cannot be created', async () => {
+    getRoomState.mockResolvedValue(ready4Room('waiting'));
+    createDuelFromRoom.mockRejectedValueOnce(new Error('db down'));
+    await expect(bootstrapBracketIfReady(io, 7, makeCtx(), identityShuffle)).rejects.toThrow('db down');
+    expect(releaseRoomStart).toHaveBeenCalledWith(7);
   });
 
   it('does NOT bootstrap when not all 4 seats are ready or the room is not waiting', async () => {

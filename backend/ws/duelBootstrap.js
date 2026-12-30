@@ -1,7 +1,8 @@
-import { getRoomState } from '../db/rooms.js';
+import { getRoomState, claimRoomStart, releaseRoomStart } from '../db/rooms.js';
 import { createDuelFromRoom } from '../repositories/duelRepository.js';
 import { PHASES, EVENTS, transition } from '../engine/stateMachine.js';
 import { ROUND_SUB_STATES } from './duelRoundState.js';
+import { playBotDuel } from './botDuel.js';
 
 /**
  * Duel bootstrap (item #5, design: "bootstrap trigger & scope"). Called by the
@@ -84,10 +85,10 @@ export function fisherYatesShuffle(arr) {
  * bracket ONLY when the room is a full 4-player room (maxPlayers === 4, all
  * four seated, every one ready) still in `waiting` status, then:
  *
- *   1. randomly pairs the 4 seats into 2 semifinal duels (Fisher-Yates),
- *   2. creates both via `createDuelFromRoom(roomId, pA, pB, 'semifinal')` —
- *      its round+pair-scoped idempotent check makes the two calls safe,
- *   3. broadcasts `tournament:bracket` (the semifinal pairing by slot) and a
+ *   1. claims the room (waiting -> in_progress) so only one caller proceeds,
+ *   2. randomly pairs the 4 seats into 2 semifinal duels (Fisher-Yates),
+ *   3. creates both via `createDuelFromRoom(roomId, pA, pB, 'semifinal')`,
+ *   4. broadcasts `tournament:bracket` (the semifinal pairing by slot) and a
  *      `duel:start` per semifinal to the whole `room:{roomId}` channel.
  *
  * `shuffle` is injectable for deterministic tests (default: fisherYatesShuffle).
@@ -115,9 +116,21 @@ export async function bootstrapBracketIfReady(io, roomId, ctx, shuffle = fisherY
   // re-pair. 1v1 rooms are bootstrapDuelIfReady's job.
   if (!full4Ready || status !== 'waiting') return undefined;
 
+  // Two players readying together both see a full waiting room. The pairing is
+  // random, so createDuelFromRoom's per-pair idempotency cannot tell that the
+  // second bracket is a duplicate: only the caller that claims the room pairs.
+  if (!(await claimRoomStart(roomId))) return undefined;
+
   const [p1, p2, p3, p4] = shuffle(players.map((p) => p.playerId));
-  const semiA = await createDuelFromRoom(roomId, p1, p2, 'semifinal');
-  const semiB = await createDuelFromRoom(roomId, p3, p4, 'semifinal');
+  let semiA;
+  let semiB;
+  try {
+    semiA = await createDuelFromRoom(roomId, p1, p2, 'semifinal');
+    semiB = await createDuelFromRoom(roomId, p3, p4, 'semifinal');
+  } catch (err) {
+    await releaseRoomStart(roomId);
+    throw err;
+  }
 
   // Both semifinals enter the same lead-selection window as the 1v1 path
   // (A5 latent-bug gate #2): without phase/round init, the F1 phase guard in
@@ -137,5 +150,11 @@ export async function bootstrapBracketIfReady(io, roomId, ctx, shuffle = fisherY
   });
   io.to(`room:${roomId}`).emit('duel:start', { duelId: semiA.id });
   io.to(`room:${roomId}`).emit('duel:start', { duelId: semiB.id });
+
+  // Not awaited: a semifinal without humans plays itself in the background.
+  if (ctx.turnCycle) {
+    playBotDuel(io, semiA.id, ctx);
+    playBotDuel(io, semiB.id, ctx);
+  }
   return { semiA, semiB };
 }

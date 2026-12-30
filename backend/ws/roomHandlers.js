@@ -63,7 +63,7 @@ async function handleLeaveOrClose(io, roomId, playerId) {
  * accessor surface, only into its construction).
  */
 export function registerRoomHandlers(io, socket, ctx, reconnectTimers) {
-  const { lifecycle, bracketWalkoverTimers = NOOP_WALKOVER_TIMERS, phaseStore, roundState } = ctx ?? {};
+  const { lifecycle, bracketWalkoverTimers = NOOP_WALKOVER_TIMERS, phaseStore, roundState, turnCycle } = ctx ?? {};
   socket.on('room:join', (payload) =>
     withWsHandler(socket, async () => {
       const { code } = payload ?? {};
@@ -146,7 +146,7 @@ export function registerRoomHandlers(io, socket, ctx, reconnectTimers) {
       const room = await getRoomState(roomId);
       if (room && room.maxPlayers === 4 && room.status === 'in_progress') {
         await markPlayerDisconnected(roomId, playerId);
-        await walkoverPendingDuel(io, roomId, playerId, { bracketWalkoverTimers, lifecycle, phaseStore, roundState });
+        await walkoverPendingDuel(io, roomId, playerId, { bracketWalkoverTimers, lifecycle, phaseStore, roundState, turnCycle });
         socket.data.roomId = undefined;
         await broadcastRoomState(io, roomId);
         socket.leave(`room:${roomId}`);
@@ -182,6 +182,7 @@ export function registerRoomHandlers(io, socket, ctx, reconnectTimers) {
           lifecycle,
           phaseStore,
           roundState,
+          turnCycle,
         });
         return;
       }
@@ -202,7 +203,7 @@ export function registerRoomHandlers(io, socket, ctx, reconnectTimers) {
         const pending = await findPendingBracketDuelForPlayer(roomId, playerId);
         if (pending) {
           bracketWalkoverTimers.arm(roomId, playerId, () =>
-            walkoverPendingDuel(io, roomId, playerId, { bracketWalkoverTimers, lifecycle, phaseStore, roundState }),
+            walkoverPendingDuel(io, roomId, playerId, { bracketWalkoverTimers, lifecycle, phaseStore, roundState, turnCycle }),
           );
         }
         return;
